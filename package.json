@@ -1,0 +1,19 @@
+{
+  "name": "@lowtolerance/rbi",
+  "version": "0.1.0-experimental.0",
+  "description": "Render by Instruction reference renderer, sound engine and packet encoder",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=24" },
+  "exports": {
+    ".": "./index.mjs",
+    "./transport": "./transport.mjs",
+    "./encoder": "./encoder.mjs",
+    "./engine": "./engine.mjs",
+    "./shapes": "./shapes.mjs",
+    "./paint": "./paint.mjs",
+    "./wire": "./wire.mjs"
+  },
+  "scripts": { "test": "node --test", "demo": "node example.mjs" }
+}
