@@ -1,6 +1,7 @@
 // Server half: edits, a drawing list, pixel patches and voice changes in, one small packet out.
 import { deflateRawSync } from 'node:zlib';
 import { writePaint } from './paint.mjs';
+import { writeGeo } from './geo.mjs';
 import { writeRgb15 } from './rgb15.mjs';
 import { writeHall } from './player.mjs';
 import { Out, defs, lookup, units } from './wire.mjs';
@@ -59,16 +60,27 @@ export class Encoder {
   #past = Buffer.alloc(0);
   #last = new Map();
   #rgb15Seen = false;
+  #geoSeen = false;
+  #revision = 0;
   constructor({ depth = 2 } = {}) {
     this.depth = depth;
   }
 
   /** groups: edits before the frame, then one group per mark in the list. */
-  frame({ groups = [[]], list = [], patches = [], sound, notes }, commit = true) {
+  frame(frame, commit = true) {
+    const candidate = this.prepare(frame);
+    return commit ? candidate.commit() : candidate.packet;
+  }
+
+  /** Compare alternative edits against the same history. Treat the list and
+   * packet as immutable. Only one candidate from this revision can commit. */
+  prepare({ groups = [[]], list = [], patches = [], sound, notes }) {
+    const revision = this.#revision;
     const o = new Out(),
       last = new Map(this.#last);
     o.b.push(groups.length);
     this.#rgb15Seen = false;
+    this.#geoSeen = false;
     for (const g of groups) this.#edits(o, g);
     this.#delta(o, list);
     o.u(patches.length);
@@ -112,12 +124,15 @@ export class Encoder {
     }
     const raw = Buffer.from(o.b),
       z = deflateRawSync(raw, { level: 9, ...(this.#past.length ? { dictionary: this.#past } : {}) });
-    if (commit) {
+    const packet = z.length < raw.length ? Buffer.concat([Buffer.of(1), z]) : Buffer.concat([Buffer.of(0), raw]);
+    return { packet, commit: () => {
+      if (revision !== this.#revision) throw Error('Stale encoder candidate');
       this.#past = Buffer.concat([this.#past, raw]).subarray(-32768);
       this.#list = list;
       this.#last = last;
-    }
-    return z.length < raw.length ? Buffer.concat([Buffer.of(1), z]) : Buffer.concat([Buffer.of(0), raw]);
+      this.#revision++;
+      return packet;
+    } };
   }
 
   #edits(o, group) {
@@ -202,6 +217,11 @@ export class Encoder {
         this.#rgb15Seen = true;
         o.b.push(21);
         writeRgb15(o, e);
+      } else if (e.k === 'geo') {
+        if (this.#geoSeen) throw Error('Duplicate GEO1 edit');
+        this.#geoSeen = true;
+        o.b.push(22);
+        writeGeo(o, e);
       } else if (e.k === 'paint') {
         o.b.push(13);
         writePaint(o, e);

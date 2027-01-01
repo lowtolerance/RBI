@@ -1,4 +1,5 @@
 import { Mesh, readMesh } from './mesh.mjs';
+import { Geometry, readGeo } from './geo.mjs';
 // Client half of the draft: one small 2D and sound engine that knows nothing about any console or game.
 // It keeps tiles, maps, palettes, sprites, images and voices, and runs whatever drawing list it was sent.
 import { inflateRawSync } from 'node:zlib';
@@ -72,6 +73,7 @@ export class Engine {
     this.past = Buffer.concat([past, raw]).subarray(-32768);
     const r = new In(raw);
     this.meshSeen = false;
+    this.geoSeen = false;
     this.rgb15Seen = false;
     const groups = Array.from({ length: raw[r.i++] }, () => readEdits(r, this.setup.depth, this.fields, this.surfaces, this));
     this.list = readList(r, this.list);
@@ -173,6 +175,10 @@ export class Engine {
     else if (e.k === 'mesh') {
       if (this.setup.mesh !== 1 || !this.surfaces[e.at]) throw Error('MESH1 not enabled');
       (this.mesh ??= new Mesh()).run(this.surfaces[e.at], e.commands);
+    }
+    else if (e.k === 'geo') {
+      if (s.geo !== 1 || !this.surfaces[e.at]) throw Error('GEO1 not enabled or missing surface');
+      (this.geo ??= new Geometry()).run(this.surfaces[e.at], e.commands);
     }
     else if (e.k === 'rgb15') {
       const target = this.surfaces[e.at];
@@ -454,6 +460,11 @@ function readEdits(r, plain, fields, surfaces, E) {
       if (E.rgb15Seen || E.setup.rgb15 !== 1) throw Error('RGB15 unavailable or duplicate');
       E.rgb15Seen = true;
       out.push(readRgb15(r, surfaces));
+    }
+    else if (k === 22) {
+      if (E.geoSeen || E.setup.geo !== 1) throw Error('GEO1 unavailable or duplicate');
+      E.geoSeen = true;
+      out.push(readGeo(r, surfaces));
     }
     else if (k === 13) out.push(readPaint(r, surfaces));
     else if (k === 15) {
