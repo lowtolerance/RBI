@@ -44,6 +44,7 @@ Create an independent encoder and engine per ordered stream. Start each with mat
 | [wire.mjs](wire.mjs) | Ordered opcode table, integer encoding and quantization scales |
 | [canvas.mjs](canvas.mjs) and [layers.mjs](layers.mjs) | Drawing, planes, per-line and per-column scrolling, transforms and blending |
 | [paint.mjs](paint.mjs) and [shapes.mjs](shapes.mjs) | Persistent surfaces, differences, projected shapes and lighting |
+| [scene.mjs](scene.mjs), [scene-encoder.mjs](scene-encoder.mjs) and [scene-view.mjs](scene-view.mjs) | Whole 3D scenes drawn by the client, described in [SCENE1](SCENE1.md) |
 | [player.mjs](player.mjs) | Samples, FM voices, echo and reverb |
 | [transport.mjs](transport.mjs) | Capability probe, setup, frame messages, state, receipts and teardown |
 
