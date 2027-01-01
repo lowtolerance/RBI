@@ -14,7 +14,10 @@
     "./engine": "./engine.mjs",
     "./shapes": "./shapes.mjs",
     "./paint": "./paint.mjs",
-    "./wire": "./wire.mjs"
+    "./wire": "./wire.mjs",
+    "./scene": "./scene.mjs",
+    "./scene-encoder": "./scene-encoder.mjs",
+    "./scene-view": "./scene-view.mjs"
   },
   "scripts": { "test": "node --test", "demo": "node example.mjs" }
 }
