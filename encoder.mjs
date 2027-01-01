@@ -185,6 +185,15 @@ export class Encoder {
           o.u(many);
           o.v(v);
         }
+      } else if (e.k === 'mesh') {
+        o.b.push(20); o.u(e.at); o.u(e.commands.length);
+        for (const command of e.commands) {
+          o.u(command.length);
+          for (const v of command) {
+            if (!Number.isSafeInteger(v) || Math.abs(v)>33554432) throw RangeError('MESH1 operand');
+            o.v(v);
+          }
+        }
       } else if (e.k === 'paint') {
         o.b.push(13);
         writePaint(o, e);
@@ -283,3 +292,4 @@ export class Encoder {
     o.b.push(255);
   }
 }
+

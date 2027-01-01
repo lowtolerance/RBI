@@ -1,3 +1,4 @@
+import { Mesh, readMesh } from './mesh.mjs';
 // Client half of the draft: one small 2D and sound engine that knows nothing about any console or game.
 // It keeps tiles, maps, palettes, sprites, images and voices, and runs whatever drawing list it was sent.
 import { inflateRawSync } from 'node:zlib';
@@ -69,6 +70,7 @@ export class Engine {
         : packet.subarray(1);
     this.past = Buffer.concat([past, raw]).subarray(-32768);
     const r = new In(raw);
+    this.meshSeen = false;
     const groups = Array.from({ length: raw[r.i++] }, () => readEdits(r, this.setup.depth, this.fields, this.surfaces, this));
     this.list = readList(r, this.list);
     const patches = readRuns(r);
@@ -166,6 +168,10 @@ export class Engine {
     else if (e.k === 'stream') {
       if (!this.raw) this.#fit(this.stream.decode(e.data));
     } else if (e.k === 'matrix') for (const [i, d] of e.data) this.matrices[i] = this.matrices[i].map((v, j) => v + d[j]);
+    else if (e.k === 'mesh') {
+      if (this.setup.mesh !== 1 || !this.surfaces[e.at]) throw Error('MESH1 not enabled');
+      (this.mesh ??= new Mesh()).run(this.surfaces[e.at], e.commands);
+    }
     else if (e.k === 'paint') paint(this.surfaces, e);
     else if (e.k === 'shapes') this.shapes(e.at).painter.draw(e.list);
     else if (e.k === 'hall') {
@@ -429,6 +435,11 @@ function readEdits(r, plain, fields, surfaces, E) {
       for (let j = 0; j < fields; j++) for (let i = 0; i < c; i++) if ((masks[i] >> j) & 1) d[i][j] = r.v();
       out.push({ k: 'sprites', data: ids.map((id, i) => [id, d[i]]) });
     } else if (k === 12) out.push({ k: 'matrix', data: run(n(), () => [n(), run(4, () => r.v())]) });
+    else if (k === 20) {
+      if (E.meshSeen || E.setup.mesh !== 1) throw Error('MESH1 unavailable');
+      E.meshSeen = true;
+      out.push(readMesh(r));
+    }
     else if (k === 13) out.push(readPaint(r, surfaces));
     else if (k === 15) {
       const at = n();
@@ -621,3 +632,4 @@ export class Synth {
     return Int16Array.from(out);
   }
 }
+

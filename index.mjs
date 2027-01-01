@@ -4,3 +4,5 @@ export { canvas } from './canvas.mjs';
 export { repaint } from './paint.mjs';
 export { ShapeCoder, Shapes, KIND } from './shapes.mjs';
 export * as terminal from './transport.mjs';
+
+export { Mesh, TINT, TEXTURE, MODULATE, UNIT } from './mesh.mjs';
