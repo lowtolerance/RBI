@@ -1,6 +1,7 @@
 // Server half: edits, a drawing list, pixel patches and voice changes in, one small packet out.
 import { deflateRawSync } from 'node:zlib';
 import { writePaint } from './paint.mjs';
+import { writeRgb15 } from './rgb15.mjs';
 import { writeHall } from './player.mjs';
 import { Out, defs, lookup, units } from './wire.mjs';
 
@@ -57,6 +58,7 @@ export class Encoder {
   #list = [];
   #past = Buffer.alloc(0);
   #last = new Map();
+  #rgb15Seen = false;
   constructor({ depth = 2 } = {}) {
     this.depth = depth;
   }
@@ -66,6 +68,7 @@ export class Encoder {
     const o = new Out(),
       last = new Map(this.#last);
     o.b.push(groups.length);
+    this.#rgb15Seen = false;
     for (const g of groups) this.#edits(o, g);
     this.#delta(o, list);
     o.u(patches.length);
@@ -194,6 +197,11 @@ export class Encoder {
             o.v(v);
           }
         }
+      } else if (e.k === 'rgb15') {
+        if (this.#rgb15Seen) throw Error('Duplicate RGB15 edit');
+        this.#rgb15Seen = true;
+        o.b.push(21);
+        writeRgb15(o, e);
       } else if (e.k === 'paint') {
         o.b.push(13);
         writePaint(o, e);

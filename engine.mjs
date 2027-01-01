@@ -5,6 +5,7 @@ import { inflateRawSync } from 'node:zlib';
 import { canvas, mix2, clamp3 } from './canvas.mjs';
 import { blend, columns, fade, light, mix, objects, plane, sheet, shut, turn, winners } from './layers.mjs';
 import { paint, readPaint } from './paint.mjs';
+import { decode, readRgb15 } from './rgb15.mjs';
 import { ShapeCoder, Shapes } from './shapes.mjs';
 import { Player, readHall } from './player.mjs';
 import { In, defs, units } from './wire.mjs';
@@ -71,6 +72,7 @@ export class Engine {
     this.past = Buffer.concat([past, raw]).subarray(-32768);
     const r = new In(raw);
     this.meshSeen = false;
+    this.rgb15Seen = false;
     const groups = Array.from({ length: raw[r.i++] }, () => readEdits(r, this.setup.depth, this.fields, this.surfaces, this));
     this.list = readList(r, this.list);
     const patches = readRuns(r);
@@ -171,6 +173,14 @@ export class Engine {
     else if (e.k === 'mesh') {
       if (this.setup.mesh !== 1 || !this.surfaces[e.at]) throw Error('MESH1 not enabled');
       (this.mesh ??= new Mesh()).run(this.surfaces[e.at], e.commands);
+    }
+    else if (e.k === 'rgb15') {
+      const target = this.surfaces[e.at];
+      if (s.rgb15 !== 1 || !target) throw Error('RGB15 not enabled or missing surface');
+      // Earlier edits (including mesh and paint) form the prediction.
+      // Decode into scratch storage before updating any retained pixels.
+      const result = decode(target.b, e.data, target.w, target.h);
+      target.b.set(result);
     }
     else if (e.k === 'paint') paint(this.surfaces, e);
     else if (e.k === 'shapes') this.shapes(e.at).painter.draw(e.list);
@@ -439,6 +449,11 @@ function readEdits(r, plain, fields, surfaces, E) {
       if (E.meshSeen || E.setup.mesh !== 1) throw Error('MESH1 unavailable');
       E.meshSeen = true;
       out.push(readMesh(r));
+    }
+    else if (k === 21) {
+      if (E.rgb15Seen || E.setup.rgb15 !== 1) throw Error('RGB15 unavailable or duplicate');
+      E.rgb15Seen = true;
+      out.push(readRgb15(r, surfaces));
     }
     else if (k === 13) out.push(readPaint(r, surfaces));
     else if (k === 15) {
