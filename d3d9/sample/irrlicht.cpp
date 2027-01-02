@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2027 lowtolerance
+// Irrlicht 1.8.5 through its own Direct3D 9 driver: its Quake 3 map, animated models, particles, a moving lamp, and bumpy things drawn with the shaders built into it (vs_1_1 and ps_1_1, and parallax with ps_1_4). Time is counted in pictures, so every run is the same.
+// irrlicht media/ [pictures]       SHOT and SHOT_EVERY as in shoot.h. map.pk3 is its map-20kdm2.pk3
+#include "shoot.h"
+#include <irrlicht.h>
+#include <stdlib.h>
+#include <stdio.h>
+using namespace irr; using namespace core; using namespace scene; using namespace video; using namespace io; using namespace gui;
+int main(int n, char **v) {
+  SIrrlichtCreationParameters p; p.DriverType = EDT_DIRECT3D9; p.WindowSize = dimension2du(640, 480); p.Bits = 32; p.Stencilbuffer = false; p.LoggingLevel = ELL_WARNING; IrrlichtDevice *d = createDeviceEx(p); if (!d) return 1; const int most = n > 2 ? atoi(v[2]) : 0;
+  const stringc media = v[1]; IVideoDriver *r = d->getVideoDriver(); ISceneManager *s = d->getSceneManager(); IGUIEnvironment *g = d->getGUIEnvironment(); d->getTimer()->stop(); d->getTimer()->setTime(0);
+  d->getFileSystem()->addFileArchive(media + "map.pk3"); IAnimatedMesh *m = s->getMesh("20kdm2.bsp"); ISceneNode *q = s->addOctreeSceneNode(m->getMesh(0), 0, -1, 1024); q->setPosition(vector3df(-1300, -144, -1249));
+  for (int k = 0; k < 3; k++) { IAnimatedMeshSceneNode *a = s->addAnimatedMeshSceneNode(s->getMesh(media + (k ? "faerie.md2" : "sydney.md2"))); a->setMD2Animation(k ? EMAT_RUN : EMAT_STAND); a->setMaterialTexture(0, r->getTexture(media + (k ? "faerie2.bmp" : "sydney.bmp"))); a->setMaterialFlag(EMF_LIGHTING, k == 1); a->setMaterialFlag(EMF_NORMALIZE_NORMALS, true); a->setPosition(vector3df(-90 + k * 60.f, -40, -140 + k * 40.f)); }
+  ITexture *rock = r->getTexture(media + "rockwall.bmp"), *high = r->getTexture(media + "rockwall_height.bmp"); r->makeNormalMapTexture(high, 9.0f);
+  for (int k = 0; k < 3; k++) { IMesh *ball = k == 1 ? s->getGeometryCreator()->createCubeMesh(vector3df(34, 34, 34)) : s->getGeometryCreator()->createSphereMesh(20, 24, 24), *t = s->getMeshManipulator()->createMeshWithTangents(ball); IMeshSceneNode *o = s->addMeshSceneNode(t); o->setPosition(vector3df(-70 + k * 70.f, -10, 40)); o->setMaterialTexture(0, rock); o->setMaterialTexture(1, high); o->setMaterialType(k == 2 ? EMT_PARALLAX_MAP_SOLID : EMT_NORMAL_MAP_SOLID); o->getMaterial(0).MaterialTypeParam = 0.035f; o->getMaterial(0).SpecularColor.set(0, 0, 0, 0); ISceneNodeAnimator *z = s->createRotationAnimator(vector3df(0, 0.3f, k == 1 ? 0.2f : 0)); o->addAnimator(z); z->drop(); }
+  IParticleSystemSceneNode *f = s->addParticleSystemSceneNode(false); IParticleEmitter *e = f->createBoxEmitter(aabbox3df(-7, 0, -7, 7, 1, 7), vector3df(0, 0.06f, 0), 80, 100, SColor(0, 255, 255, 255), SColor(0, 255, 255, 255), 800, 2000, 0, dimension2df(10, 10), dimension2df(20, 20)); f->setEmitter(e); e->drop(); f->setPosition(vector3df(-60, -45, 90)); f->setMaterialFlag(EMF_LIGHTING, false); f->setMaterialFlag(EMF_ZWRITE_ENABLE, false); f->setMaterialTexture(0, r->getTexture(media + "fire.bmp")); f->setMaterialType(EMT_TRANSPARENT_ADD_COLOR);
+  for (int k = 0; k < 2; k++) { ILightSceneNode *l = s->addLightSceneNode(0, vector3df(0, 20, 0), k ? SColorf(0.5f, 0.7f, 1) : SColorf(1, 0.8f, 0.5f), 400); ISceneNodeAnimator *t = s->createFlyCircleAnimator(vector3df(0, 15.f + k * 25, 20), 75, k ? -0.0012f : 0.001f); l->addAnimator(t); t->drop(); IBillboardSceneNode *b = s->addBillboardSceneNode(l, dimension2df(24, 24)); b->setMaterialFlag(EMF_LIGHTING, false); b->setMaterialType(EMT_TRANSPARENT_ADD_COLOR); b->setMaterialTexture(0, r->getTexture(media + "particlewhite.bmp")); }
+  s->setAmbientLight(SColorf(0.2f, 0.2f, 0.25f)); ICameraSceneNode *c = s->addCameraSceneNode(); c->setFarValue(4000); g->addStaticText(L"Irrlicht 1.8.5, Direct3D 9", rect<s32>(10, 10, 300, 24), false); g->getSkin()->setColor(EGDC_BUTTON_TEXT, SColor(255, 255, 255, 120)); srand(1);
+  for (int i = 0; d->run(); i++) { const f32 a = i / 60.f; d->getTimer()->setTime(i * 50 / 3); c->setPosition(vector3df(150 * sinf(a * 0.31f), 15 + 20 * sinf(a * 0.5f), -60 + 120 * cosf(a * 0.23f) * -1)); c->setTarget(vector3df(40 * sinf(a * 0.9f), -10 + 10 * sinf(a * 0.7f), 30)); r->beginScene(true, true, SColor(255, 60, 70, 90)); s->drawAll(); g->drawAll();
+    shoot(r->getExposedVideoData().D3D9.D3DDev9, i); r->endScene(); if (most && i + 1 >= most) break; }
+}
