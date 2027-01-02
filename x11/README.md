@@ -91,7 +91,8 @@ The reader limits surfaces, pixels, letters and artwork, and refuses packets tha
 ## Not done
 
 - XInput 2. GTK 4 programs do not start without it.
-- RENDER's conical gradients, convolution filters, perspective, separate covers for each color, and the mixing rules of PDF. Adding "what there is room for" to a picture without color is not always exact.
+- RENDER's conical gradients, convolution filters, perspective, separate covers for each color, and the mixing rules of PDF.
+- The saturate rule onto a picture with transparency, which can be far off, mostly with trapezoids. In 3,200 random RENDER requests (`fuzz-render.mjs`, seeds 1 to 4), 24 were off by more than one step of color. 23 were this, and one was a shrunken or turned picture through a sharp-edged shape. Some others are off by one step, often with gradients.
 - The paint differ for programs that upload whole windows, and for GTK 3's small changes. Uploads are only cut to the part that changed, so scrolling in Qt is expensive.
 - Extensions other than RENDER, BIG-REQUESTS and XTEST. No shaped windows, no OpenGL.
 - Thick sloping lines, slices of ellipses and thin curves are close, not exact. So are some outlines with no width or height.
