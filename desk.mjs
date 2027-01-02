@@ -1,5 +1,6 @@
 // A desk: full-color surfaces that stay on the client, and the few ways a desktop changes them.
 // Fill, copy, tile, stencil, new pixels, and letters whose artwork is sent once and then tinted. Nothing here knows which window system it came from.
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { In, Out } from './wire.mjs';
 
 export const LIMITS = { surfaces: 4096, pixels: 1 << 25, art: 65536, artBytes: 1 << 24, side: 32767 };
@@ -441,3 +442,123 @@ export class DeskReader {
 }
 /** For tests and tools: bytes back to operations. */
 export const readDesk = (reader, bytes) => reader.read(new In(bytes));
+
+// ---- DESK1: a desk on its own, without the rest of RBI around it. DESK1.md describes the packet.
+const PAST = 32768,
+  PART = 3 << 20; // about how much one packet may hold before packing
+/** Cut work into pieces that each fit in a packet. Large pictures are cut into strips. */
+function pieces(ops) {
+  const out = [[]];
+  let size = 0;
+  const add = (op, n) => {
+    if (size && size + n > PART) {
+      out.push([]);
+      size = 0;
+    }
+    out.at(-1).push(op);
+    size += n;
+  };
+  for (const op of ops) {
+    if (op[0] === 'put' && op[6].length * 4 > PART) {
+      const [, at, x, y, w, h, d] = op,
+        rows = Math.max(1, Math.floor(PART / 4 / w));
+      for (let j = 0; j < h; j += rows) {
+        const n = Math.min(rows, h - j);
+        add(['put', at, x, y + j, w, n, d.subarray(j * w, (j + n) * w)], w * n * 4);
+      }
+    } else add(op, op[0] === 'put' ? op[6].length * 4 : op[0] === 'letter' ? op[4].length + 8 : 16 + (op.at(-1)?.length ?? 0) * 2 + (op[0] === 'text' ? op[4].length * 2 : 0));
+  }
+  return out;
+}
+/** Host side. Keep one for each viewer and each start. */
+export class DeskStream {
+  #writer = new DeskWriter();
+  #past = Buffer.alloc(0);
+  #views = '';
+  #pointer = '';
+  /**
+   * Operations as packets, usually one. views: [surface, x, y, glass], drawn in order.
+   * pointer: [surface, x, y], a picture for the viewer's own mouse pointer and the point in it that clicks. null hides the pointer.
+   */
+  packets(ops, views, pointer = null) {
+    const all = pieces(ops);
+    return all.map((part, i) => {
+      const o = new Out(),
+        last = i === all.length - 1,
+        v = last && JSON.stringify(views),
+        p = last && JSON.stringify(pointer);
+      o.b.push((last && v !== this.#views ? 1 : 0) | (last && p !== this.#pointer ? 2 : 0));
+      if (o.b[0] & 1) {
+        o.u(views.length);
+        for (const [at, x, y, glass] of views) {
+          o.u(at);
+          o.v(x);
+          o.v(y);
+          o.b.push(glass ? 1 : 0);
+        }
+        this.#views = v;
+      }
+      if (o.b[0] & 2) {
+        o.u(pointer ? pointer[0] + 1 : 0);
+        if (pointer) {
+          o.v(pointer[1]);
+          o.v(pointer[2]);
+        }
+        this.#pointer = p;
+      }
+      const raw = Buffer.concat([Buffer.from(o.b), Buffer.from(this.#writer.write(part))]),
+        z = deflateRawSync(raw, { level: raw.length > 1 << 18 ? 6 : 9, ...(this.#past.length ? { dictionary: this.#past } : {}) });
+      this.#past = Buffer.concat([this.#past, raw]).subarray(-PAST);
+      return z.length < raw.length ? Buffer.concat([Buffer.of(1), z]) : Buffer.concat([Buffer.of(0), raw]);
+    });
+  }
+}
+/** Viewer side, for reference and tests. */
+export class DeskPlayer {
+  desk = new Desk();
+  views = [];
+  pointer = null;
+  #reader = new DeskReader();
+  #past = Buffer.alloc(0);
+  frame(packet) {
+    if (packet[0] > 1) throw Error('Bad packet');
+    const body = packet.subarray(1),
+      raw = packet[0] ? inflateRawSync(body, { maxOutputLength: 48 << 20, ...(this.#past.length ? { dictionary: this.#past } : {}) }) : body;
+    this.#past = Buffer.concat([this.#past, raw]).subarray(-PAST);
+    const r = new In(raw),
+      head = raw[r.i++];
+    if (!(head < 4)) throw Error('Bad packet');
+    let views = this.views,
+      pointer = this.pointer;
+    if (head & 1) {
+      const n = r.u();
+      if (n > 16) throw Error('Too many views');
+      views = Array.from({ length: n }, () => [r.u(), r.v(), r.v(), raw[r.i++]]);
+    }
+    if (head & 2) {
+      const at = r.u();
+      pointer = at ? [at - 1, r.v(), r.v()] : null;
+    }
+    this.desk.run(this.#reader.read(r));
+    if (r.i !== raw.length) throw Error('Packet length mismatch');
+    this.views = views;
+    this.pointer = pointer;
+  }
+  /** What is on view as 0xRRGGBB, as large as the first view's surface. */
+  show() {
+    const first = this.desk.at(this.views[0][0]),
+      { w, h } = first,
+      out = new Uint32Array(w * h);
+    for (const [at, x, y, glass] of this.views) {
+      const s = this.desk.at(at);
+      for (let j = Math.max(0, -y); j < s.h && y + j < h; j++)
+        for (let i = Math.max(0, -x); i < s.w && x + i < w; i++) {
+          const c = s.b[j * s.w + i],
+            o = (y + j) * w + x + i;
+          if (!glass) out[o] = c & 0xffffff;
+          else if (c >>> 24) out[o] = over(c, 255, out[o]) & 0xffffff;
+        }
+    }
+    return { w, h, pixels: out };
+  }
+}

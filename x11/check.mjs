@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { Engine } from '../engine.mjs';
+import { DeskPlayer } from '../desk.mjs';
 import { repaint } from '../paint.mjs';
 import { Encoder, quantize } from '../encoder.mjs';
 import { Driver, wait } from './drive.mjs';
@@ -54,7 +54,7 @@ process.on('exit', () => ref.kill());
 ref.once('exit', code => code && (console.log('Xvfb did not start. Is its display number in use?'), process.exit(1)));
 const x = await new XServer().listen('/tmp/.X11-unix/X' + OURS);
 x.onerror = e => console.log('!!', e.stack);
-const client = new Engine(x.setup),
+const client = new DeskPlayer(),
   sides = [
     { n: REF, d: await new Driver(REF).open() },
     { n: OURS, d: await new Driver(OURS).open() },
@@ -67,14 +67,16 @@ let bytes = 0,
 const shots = [];
 const tick = () => {
   const t = performance.now(),
-    p = x.frame();
+    all = x.frames();
   busiest = Math.max(busiest, performance.now() - t);
-  if (!p) return;
-  const u = performance.now();
-  client.frame(p);
-  slowest = Math.max(slowest, performance.now() - u);
-  bytes += p.length;
-  frames++;
+  if (!all.length) return;
+  for (const p of all) {
+    const u = performance.now();
+    client.frame(p);
+    slowest = Math.max(slowest, performance.now() - u);
+    bytes += p.length;
+    frames++;
+  }
   shots.push(Uint32Array.from(client.desk.at(0).b));
 };
 setInterval(tick, 33);

@@ -14,7 +14,19 @@ node x11/fuzz.mjs 1 800              # random drawing requests, compared the sam
 
 The checks need Xvfb, twm, xterm, nedit, xfonts-base and xfonts-75dpi.
 
-**Relay cannot show this yet.** The packets use two additions described below, and the engine inside Relay does not have them. `check.mjs` decodes every packet with this repository's engine and compares that too.
+`check.mjs` also decodes every packet with the reference player and compares that.
+
+## In Relay
+
+With Relay's [experimental/desk1](https://github.com/lowtolerance/Relay/blob/experimental/desk1/rbi/DESK1.md) branch and its **TAF Auto** profile, open an SSH session to a Linux computer that has Node, twm, xterm and the X bitmap fonts (`xfonts-base` on Debian and Ubuntu):
+
+```sh
+node x11/relay.mjs twm xterm                     # the desktop, in this session
+node x11/relay.mjs --size 1024x768 wmaker xterm  # a fixed size, and other programs
+node x11/relay.mjs --listen 6020 twm xterm       # stays up between calls. Call 127.0.0.1 port 6020 as Raw TCP
+```
+
+It ends with Ctrl+Alt+Backspace, or when all the programs have ended. `--listen` only takes calls from the same computer, and does not ask who is calling, so anybody with an account there can open it. Use the SSH way, or an SSH tunnel on a computer of your own. Twm needs `RandomPlacement` in `~/.twmrc` unless you like placing each window yourself.
 
 ## What it costs
 
@@ -22,24 +34,26 @@ One session at 1024×768. "Differences" is the same screen sent by `repaint` in 
 
 | Step | Bytes | Differences |
 | --- | ---: | ---: |
-| Start twm | 27,819 | — |
-| Type a command in xterm | 836 | 2,290 |
-| Print 300 lines in xterm | 1,635 | 7,016 |
-| Print 40 lines, smooth font | 3,513 | 12,552 |
-| Select text with the mouse | 448 | 5,925 |
-| Drag a window | 1,039 | 40,241 |
-| Open NEdit | 4,812 | 9,633 |
-| Scroll NEdit, 8 notches | 1,332 | 26,491 |
-| Open a menu in NEdit | 2,355 | 11,167 |
+| Start twm | 183 | — |
+| Type a command in xterm | 796 | 2,403 |
+| Print 300 lines in xterm | 1,221 | 7,024 |
+| Print 40 lines, smooth font | 3,472 | 12,667 |
+| Select text with the mouse | 394 | 5,970 |
+| Drag a window | 1,001 | 37,374 |
+| Open NEdit | 4,234 | 14,085 |
+| Scroll NEdit, 8 notches | 1,320 | 26,464 |
+| Open a menu in NEdit | 2,336 | 10,721 |
 
-Starting twm is large because it loads smooth cursors. Each letter's artwork is sent the first time it is drawn.
+Each letter's artwork is sent the first time it is drawn.
 
 ## What RBI gained
 
 Both are general. Nothing in them knows about X.
 
-- **A desk** ([desk.mjs](../desk.mjs)), turned on with `desk: true` in the setup and sent as edit 20. Surfaces hold full 32-bit color and are made and dropped at any time. Operations: fill, copy, tile, stencil, new pixels, letter artwork, and letters tinted with one color, smooth edges included. All sixteen X mixing rules work.
-- **`view`**, a drawing list operation that puts a desk surface on the picture. The mouse pointer is a second one on top, so moving it costs only its new position.
+- **DESK1** ([DESK1.md](../DESK1.md), [desk.mjs](../desk.mjs)), a stream of its own. Surfaces hold full 32-bit color and are made and dropped at any time. Operations: fill, copy, tile, stencil, new pixels, letter artwork, and letters tinted with one color, smooth edges included. All sixteen X mixing rules work.
+- **The same desk inside an ordinary RBI picture**, turned on with `desk: true` in the setup, sent as edit 20 and shown by the drawing list's `view`. For a picture that mixes desktop parts with others.
+
+The mouse pointer is sent as a shape and worn by the viewer's own pointer, so moving it costs nothing on the way back.
 
 The reader limits surfaces, pixels, letters and artwork, and refuses packets that end early.
 
@@ -50,11 +64,12 @@ The reader limits surfaces, pixels, letters and artwork, and refuses packets tha
 | [server.mjs](server.mjs) | Connections, requests, windows, properties, selections |
 | [screen.mjs](screen.mjs) | Window tree, what is visible, drawing as desk operations |
 | [input.mjs](input.mjs) | Pointer, keyboard, grabs, focus |
+| [relay.mjs](relay.mjs) | Serves the desktop to Relay, and turns its keys and mouse into X's |
 | [render.mjs](render.mjs) | The RENDER extension |
 | [fonts.mjs](fonts.mjs), [geometry.mjs](geometry.mjs), [region.mjs](region.mjs) | PCF fonts, lines and shapes, visible areas |
 | [drive.mjs](drive.mjs) | A tiny X client that types, clicks and reads the screen |
 
-`new XServer({width, height}).listen(path)` opens a local socket that only the same user can connect to. There is no TCP. Call `frame()` at your own pace for the next packet, or null. `input.motion`, `input.button` and `input.key` take the far side's input.
+`new XServer({width, height}).listen(path)` opens a local socket that only the same user can connect to. There is no TCP. Call `frames()` at your own pace for the next packets, if any, and `snapshot()` for somebody new. `input.motion`, `input.button` and `input.key` take the far side's input.
 
 ## Not done
 
@@ -63,6 +78,6 @@ The reader limits surfaces, pixels, letters and artwork, and refuses packets tha
 - Extensions other than RENDER, BIG-REQUESTS and XTEST. No shaped windows, no OpenGL.
 - Thick sloping lines, slices of ellipses and thin curves are close, not exact. So are some outlines with no width or height.
 - Scaled fonts, non-US keyboards, color stripes at letter edges, big-endian clients.
-- Late joining. A client has to see the stream from its start.
+- Copying between the desktop and the viewer's computer, and changing the desktop's size while it runs.
 
 Xvfb breaks ties in sloping lines differently from a normal X server unless started with `-linebias 216`, which the checks do. The rules for thin lines, round line ends and whole ellipses follow the X.Org server's `mi` code.

@@ -1,0 +1,65 @@
+# DESK1 · experimental
+
+Desktops, sent as what changes them. For sources that fill, copy and write letters: a window system, a toolkit, a remote screen. It names none of them.
+
+Both ends keep the same surfaces. The host carries out each operation on its own copy and sends it, and the viewer does the same. [desk.mjs](desk.mjs) holds both halves. [Relay](https://github.com/lowtolerance/Relay/blob/experimental/desk1/rbi/DESK1.md) draws it natively.
+
+```js
+import { DeskPlayer, DeskStream } from './index.mjs';
+
+const ALL = 0xffffffff, stream = new DeskStream(), viewer = new DeskPlayer();
+const ops = [
+  ['make', 0, 320, 200, 24],
+  ['fill', 0, 0x336699, 3, ALL, [0, 0, 320, 200]],
+  ['letter', 1, 2, 2, Uint8Array.of(255, 128, 128, 255)],
+  ['text', 0, 0xffffffff, 3, [1, 10, 10, 1, 14, 10], [0, 0, 320, 200]],
+];
+for (const packet of stream.packets(ops, [[0, 0, 0, 0]])) viewer.frame(packet);
+viewer.show(); // { w, h, pixels }, 0xRRGGBB
+```
+
+To let somebody in later, start a new `DeskStream` and make, put and letter everything there is. `XServer.snapshot()` in [x11/server.mjs](x11/server.mjs) does this.
+
+## Packet
+
+One byte, 1 for raw Deflate with the last 32 KB unpacked as the dictionary and 0 for plain. Then, with `u` an unsigned number of 7 bits a byte, low bits first, and `v` a signed one (0, -1, 1, -2 and so on):
+
+| Part | Contents |
+| --- | --- |
+| Head | One byte. 1: what is on view follows. 2: the pointer follows |
+| On view | u count, then each: u surface, v x, v y, one byte, 1 to lay it over by its own opacity. The first gives the size |
+| Pointer | u 0 to hide it, or a surface number plus 1, then v x and v y of the point that clicks. At most 256 by 256 |
+| Operations | One byte each, then what it needs, until a 0 |
+
+| | Operation | Needs |
+| --- | --- | --- |
+| 1 | make | u surface, width, height, bits a pixel. Starts at 0 |
+| 2 | drop | u surface |
+| 3 | fill | u surface, mixing, color, rectangles |
+| 4 | copy | u surface, u from, mixing, v x and y to add to find each source pixel, rectangles. Reads what was there before |
+| 5 | tile | u surface, u from, mixing, v x and y of the pattern's corner, rectangles |
+| 6 | stencil | As tile, then a color for set pixels, one byte and, if that is 1, a color for the rest. Then rectangles |
+| 7 | put | u surface, x, y, width, height, and pixels |
+| 8 | letter | u number, width, height, one byte. 1: a bit a pixel. 0: a byte a pixel |
+| 9 | free | u count, then v each letter, from the one before |
+| 10 | text | u surface, one byte of mixing rule and 16 if new rectangles follow the color, color, perhaps rectangles, u count, u letters, v across, v down |
+
+**Mixing:** one byte. The low four bits are one of the sixteen ways to combine new and old bits, 3 being to replace. 16 more means u follows, a mask of the bits that may change.
+
+**Color:** u 0 and four bytes, alpha first, or the place from 1 in a list of the last 64, which it then heads. Premultiplied.
+
+**Rectangles:** u count, then all x, all y, all widths and all heights, each v from the one before of its kind, in earlier packets too.
+
+**Letters across:** v from the one before, less how far that same letter moved the pen last time.
+
+**Pixels:** one byte. 1 or 2: u how many colors, the colors, then a bit or a byte for each pixel, or nothing for a single color. 3: four runs of bytes, alpha, red, green and blue, each from what its neighbors suggest.
+
+## In a terminal
+
+A terminal that can lists `DESK1` in its XTVERSION reply. Framing, receipts and recovery are [RBI1's](PROTOCOL.md). The setup is `{"setup":{"desk":1,"at":[x,y,columns,rows]},"images":[]}`, and without `at` the picture fills the grid. The viewer's own pointer takes the shape given.
+
+Input uses what terminals have: `?1003` and `?1016` for the mouse in pixels, and the Kitty keyboard flags 1, 2 and 8 for keys going down and up. [x11/relay.mjs](x11/relay.mjs) is an example. It also asks `CSI 5 n` after each picture and sends no more than six that are unanswered, so a slow line does not fall behind.
+
+## Limits
+
+`LIMITS` in desk.mjs. 4 MiB a packet, 48 MiB unpacked. `DeskStream` splits larger work over several packets.

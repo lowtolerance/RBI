@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { Engine } from '../engine.mjs';
+import { DeskPlayer } from '../desk.mjs';
 import { Writer } from './bytes.mjs';
 import { Driver } from './drive.mjs';
 import { arc, lines } from './geometry.mjs';
@@ -20,7 +20,6 @@ const req = (op, data, f) => {
 async function start(t) {
   const file = path.join(mkdtempSync(path.join(tmpdir(), 'rbi-x-')), 'X1'),
     x = await new XServer({ width: 120, height: 90 }).listen(file),
-    far = new Engine(x.setup),
     join = async () => {
       const d = new Driver(1);
       d.path = file;
@@ -28,13 +27,21 @@ async function start(t) {
       d.do = (...a) => d.s.write(req(...a));
       return d;
     };
+  let far = new DeskPlayer();
   x.onerror = e => t.diagnostic(e.stack);
   t.after(() => x.close());
   const show = async d => {
     const near = await d.screen(),
-      p = x.frame();
-    if (p) far.frame(p);
+      all = x.frames();
+    for (const p of all) far.frame(p);
     assert.deepEqual(far.desk.at(0).b, near);
+    assert.deepEqual(far.show().pixels, near);
+    // Somebody who comes late sees the same.
+    const late = new DeskPlayer();
+    for (const p of x.snapshot()) late.frame(p);
+    assert.deepEqual(late.show().pixels, near);
+    for (const [id, s] of far.desk.surfaces) assert.deepEqual(late.desk.at(id).b, s.b);
+    far = late;
     return near;
   };
   return { x, d: await join(), join, show };
@@ -70,7 +77,7 @@ test('moving a window sends a copy, not its pixels', async t => {
   await show(d);
   d.do(12, 0, o => o.u32(d.base + 1).u16(3, 0).u32(40, 30));
   const near = await d.screen(),
-    p = x.frame();
+    [p] = x.frames();
   assert.ok(p.length < 60, `${p.length} bytes`);
   assert.equal(near[30 * 120 + 40], noise[0] & 0xffffff);
 });
@@ -106,6 +113,13 @@ test('a client that leaves takes its windows with it, unless it asked for them t
   assert.equal(s[0], 0);
   assert.equal(s[30], 0x222222);
   assert.notEqual(c.base, b.base);
+});
+
+test('clients that connect at the same moment get numbers of their own', async t => {
+  const { x, join } = await start(t),
+    all = await Promise.all([join(), join(), join(), join()]);
+  assert.equal(new Set([...x.clients].map(c => c.base)).size, 5);
+  assert.equal(new Set(all.map(d => d.base)).size, 4);
 });
 
 test('regions and lines', () => {

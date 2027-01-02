@@ -1,8 +1,7 @@
 // A small X server that draws by instruction. Applications connect to it as to any other, and it describes their drawing as RBI frames.
 import { chmodSync, existsSync, readFileSync, unlinkSync } from 'node:fs';
 import net from 'node:net';
-import { DeskWriter } from '../desk.mjs';
-import { Encoder, quantize } from '../encoder.mjs';
+import { DeskStream } from '../desk.mjs';
 import { Reader, Refusal, Writer } from './bytes.mjs';
 import { Fonts } from './fonts.mjs';
 import { arc, lines, outline, polygon } from './geometry.mjs';
@@ -29,10 +28,10 @@ const PER_CLIENT = 1 << 21;
 class Client {
   seq = 0;
   owned = new Set();
-  constructor(server, socket, index) {
+  base = 0;
+  constructor(server, socket) {
     this.server = server;
     this.socket = socket;
-    this.base = index * PER_CLIENT;
   }
   write(b) {
     if (!this.socket.destroyed) this.socket.write(b);
@@ -69,8 +68,8 @@ export class XServer {
   errors = EXTENSIONS.RENDER.error;
   #start = Date.now();
   #server;
-  #encoder = new Encoder();
-  #writer = new DeskWriter();
+  #stream = new DeskStream();
+  paused = false;
   #shown = '';
   #cursor = null;
   constructor({ width = 1024, height = 768, fonts = FONT_DIRS } = {}) {
@@ -93,21 +92,46 @@ export class XServer {
   }
 
   // ---- Output
-  /** What the client's engine is created with. */
-  get setup() {
-    return { size: [this.screen.w, this.screen.h], colors: [0], desk: true };
-  }
-  /** Everything since the last call as one packet, or null when nothing changed. */
-  frame() {
+  /** Everything since the last call as DESK1 packets. Usually one, and none when nothing changed. */
+  frames() {
     this.#dressPointer();
-    const list = [['view', SCREEN, 0, 0, 0]],
-      c = this.#cursor;
-    if (c) list.push(['view', CURSOR, this.input.x - c.hx, this.input.y - c.hy, 1]);
     const ops = this.screen.take(),
-      look = JSON.stringify(list);
-    if (!ops.length && look === this.#shown) return null;
+      pointer = this.#look(),
+      look = JSON.stringify(pointer);
+    if (!ops.length && look === this.#shown) return [];
     this.#shown = look;
-    return this.#encoder.frame({ groups: [ops.length ? [{ k: 'desk', bytes: this.#writer.write(ops) }] : []], list: quantize(list, 1, this.screen.w, this.screen.h) });
+    return this.#stream.packets(ops, [[SCREEN, 0, 0, 0]], pointer);
+  }
+  /** A new start: everything a viewer that knows nothing needs. What frames() returns next follows on from it. */
+  snapshot() {
+    this.#dressPointer();
+    this.screen.take();
+    this.#stream = new DeskStream();
+    this.#shown = '';
+    const { desk } = this.screen,
+      ops = [];
+    for (const [id, s] of desk.surfaces) ops.push(['make', id, s.w, s.h, s.depth], ['put', id, 0, 0, s.w, s.h, s.b.slice()]);
+    for (const [id, g] of desk.art) ops.push(['letter', id, g.w, g.h, g.m]);
+    const pointer = this.#look();
+    this.#shown = JSON.stringify(pointer);
+    return this.#stream.packets(ops, [[SCREEN, 0, 0, 0]], pointer);
+  }
+  #look() {
+    const c = this.#cursor;
+    return c && c.pixels.some(Boolean) ? [CURSOR, c.hx, c.hy] : null;
+  }
+  /** How much is waiting to be sent, as a rough count of numbers. */
+  get waiting() {
+    return this.screen.cost;
+  }
+  /** Stop listening to applications for a while, so that they wait as they would for a slow screen. */
+  pause() {
+    this.paused = true;
+  }
+  resume() {
+    if (!this.paused) return;
+    this.paused = false;
+    for (const c of this.clients) c.pump();
   }
   #dressPointer() {
     const g = this.input.pointerGrab;
@@ -159,10 +183,7 @@ export class XServer {
     this.#server?.close();
   }
   connect(socket) {
-    let n = 1;
-    // Numbers of things left behind on purpose stay taken.
-    while ([...this.clients, ...this.kept].some(c => c.base === n * PER_CLIENT)) n++;
-    const c = new Client(this, socket, n);
+    const c = new Client(this, socket);
     let parts = [],
       size = 0,
       need = 12,
@@ -173,7 +194,7 @@ export class XServer {
       if (size < need) return;
       let b = parts.length > 1 ? Buffer.concat(parts) : parts[0];
       for (;;) {
-        if (this.holder && this.holder !== c && ready) break;
+        if ((this.paused || (this.holder && this.holder !== c)) && ready) break;
         need = ready ? 4 : 12;
         if (b.length < need) break;
         if (!ready) {
@@ -183,6 +204,10 @@ export class XServer {
           if (b.length < need) break;
           b = b.subarray(need);
           ready = true;
+          // Only now, since several may be connecting at once. Numbers of things left behind on purpose stay taken.
+          let n = 1;
+          while ([...this.clients, ...this.kept].some(k => k.base === n * PER_CLIENT)) n++;
+          c.base = n * PER_CLIENT;
           this.clients.add(c);
           this.#welcome(c);
           continue;
@@ -203,7 +228,11 @@ export class XServer {
       }
       parts = b.length ? [b] : [];
       size = b.length;
-      if (this.holder && this.holder !== c) need = 0;
+      if (this.paused || (this.holder && this.holder !== c)) {
+        need = 0;
+        // Let the application notice, by no longer taking what it sends.
+        if (size > 1 << 20) socket.pause();
+      } else socket.resume();
     };
     socket.on('data', d => {
       parts.push(d);

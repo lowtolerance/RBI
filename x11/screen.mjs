@@ -9,9 +9,37 @@ export const SCREEN = 0,
 // How far old content moves when a window grows, for each gravity: none, half or all of the growth.
 const PULL = [[0, 0], [0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];
 
+const READS = new Set(['copy', 'tile', 'stencil']);
+/** Leaves out surfaces that came and went between two frames without anything else reading them, such as pictures for pointers. */
+function unseen(ops) {
+  const gone = new Map(); // surfaces dropped later on, going backward
+  const keep = new Uint8Array(ops.length).fill(1);
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const op = ops[i],
+      at = op[1],
+      g = gone.get(at);
+    if (op[0] === 'drop') gone.set(at, { all: [i], read: false });
+    else if (op[0] === 'letter' || op[0] === 'free') continue;
+    else {
+      const wasted = g && !g.read;
+      if (wasted) g.all.push(i);
+      if (READS.has(op[0]) && op[2] !== at) {
+        const from = gone.get(op[2]);
+        if (from) from.read = true;
+      }
+      if (op[0] === 'make') {
+        if (wasted) for (const j of g.all) keep[j] = 0;
+        gone.delete(at);
+      }
+    }
+  }
+  return ops.filter((_, i) => keep[i]);
+}
+
 export class Screen {
   desk = new Desk();
   ops = [];
+  cost = 0;
   #ids = [];
   #next = 2;
   #letters = [];
@@ -29,6 +57,7 @@ export class Screen {
   emit(op) {
     const last = this.ops.at(-1);
     this.desk[op[0]](...op.slice(1));
+    this.cost += op[0] === 'put' ? op[6].length : 8 + (op.at(-1)?.length ?? 0) + (op[0] === 'text' ? op[4].length : 0);
     // Neighbors of the same kind become one.
     if (op[0] === 'fill' && last?.[0] === 'fill' && op[1] === last[1] && op[2] === last[2] && op[3] === PLAIN && last[3] === PLAIN && op[4] === last[4])
       last[5].push(...op[5]);
@@ -36,8 +65,9 @@ export class Screen {
     else this.ops.push(op);
   }
   take() {
-    const o = this.ops;
+    const o = unseen(this.ops);
     this.ops = [];
+    this.cost = 0;
     return o;
   }
 

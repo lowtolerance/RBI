@@ -2,7 +2,7 @@
 // Sloping lines are drawn whole, because Xvfb itself moves some of their pixels when it has to cut them.
 // Sends the same random drawing requests to this server and to Xvfb, and compares the results. node x11/fuzz.mjs [seed] [rounds]
 import { spawn } from 'node:child_process';
-import { Engine } from '../engine.mjs';
+import { DeskPlayer } from '../desk.mjs';
 import { Writer } from './bytes.mjs';
 import { Driver, wait } from './drive.mjs';
 import { XServer } from './server.mjs';
@@ -16,8 +16,8 @@ process.on('exit', () => ref.kill());
 ref.once('exit', code => code && (console.log('Xvfb did not start. Is its display number in use?'), process.exit(1)));
 const x = await new XServer({ width: 320, height: 240 }).listen('/tmp/.X11-unix/X86');
 x.onerror = e => console.log('!!', e.stack);
-const client = new Engine(x.setup),
-  sides = [await new Driver(85).open(), await new Driver(86).open()],
+let client = new DeskPlayer();
+const sides = [await new Driver(85).open(), await new Driver(86).open()],
   send = make => sides.forEach(d => d.s.write(make(d).pad().done())),
   req = (op, data, body) => d => {
     const w = new Writer();
@@ -122,8 +122,9 @@ for (let round = 0; round < rounds; round++) {
   const look = async () => [await sides[0].screen(), await sides[1].screen()];
   if (process.env.SHOW) console.error(round, op);
   const [a, b] = await look();
-  const packet = x.frame();
-  if (packet) client.frame(packet);
+  // Now and then somebody starts watching anew.
+  if (round % 40 === 39) client = new DeskPlayer();
+  for (const p of round % 40 === 39 ? x.snapshot() : x.frames()) client.frame(p);
   let n = 0,
     far = 0;
   const c = client.desk.at(0).b;

@@ -8,10 +8,10 @@ const [name = ':20', ...programs] = process.argv.slice(2),
 let bytes = 0,
   frames = 0;
 setInterval(() => {
-  const p = x.frame();
-  if (!p) return;
-  bytes += p.length;
-  frames++;
+  for (const p of x.frames()) {
+    bytes += p.length;
+    frames++;
+  }
 }, 33);
 setInterval(() => console.log(`${frames} frames, ${bytes} bytes`), 2000).unref();
 console.log(`X server on ${name}. Ctrl+C stops it.`);
