@@ -1,10 +1,11 @@
 // A desk: full-color surfaces that stay on the client, and the few ways a desktop changes them.
 // Fill, copy, tile, stencil, new pixels, and letters whose artwork is sent once and then tinted. Nothing here knows which window system it came from.
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { combined, cover, lifted, lowered, scaled, source, QUIET } from './brush.mjs';
 import { In, Out } from './wire.mjs';
 
-export const LIMITS = { surfaces: 4096, pixels: 1 << 25, art: 65536, artBytes: 1 << 24, side: 32767 };
-const KINDS = ['end', 'make', 'drop', 'fill', 'copy', 'tile', 'stencil', 'put', 'art', 'free', 'text'],
+export const LIMITS = { surfaces: 4096, pixels: 1 << 25, art: 65536, artBytes: 1 << 24, side: 32767, traps: 100000, stops: 1024 };
+const KINDS = ['end', 'make', 'drop', 'fill', 'copy', 'tile', 'stencil', 'put', 'art', 'free', 'text', 'blend'],
   CODE = Object.fromEntries(KINDS.map((k, i) => [k, i])),
   PLAIN = 3, // the "replace" mixing rule
   ALL = 0xffffffff;
@@ -158,9 +159,53 @@ export class Desk {
       }
     }
   }
+  /**
+   * Paint a box with one brush through another, by one of the rules in brush.mjs. Only the parts inside rects change.
+   * paint and through are brushes as source() and cover() take them. through is null for everything.
+   */
+  blend(at, rule, paint, through, x, y, w, h, rects) {
+    const s = this.at(at),
+      x1 = Math.min(s.w, x + w),
+      y1 = Math.min(s.h, y + h);
+    x = Math.max(0, x);
+    y = Math.max(0, y);
+    w = x1 - x;
+    h = y1 - y;
+    if (w <= 0 || h <= 0) return;
+    // Both brushes are checked and made ready before anything changes.
+    const colors = source(paint, this, x, w, s),
+      covers = cover(through, this, x, y, w, h, s),
+      row = new Uint32Array(w),
+      much = new Uint8Array(w).fill(255),
+      { depth } = s;
+    for (let Y = y; Y < y1; Y++) {
+      let ready = false;
+      for (let k = 0; k < rects.length; k += 4) {
+        if (Y < rects[k + 1] || Y >= rects[k + 1] + rects[k + 3]) continue;
+        const a = Math.max(x, rects[k]),
+          b = Math.min(x1, rects[k] + rects[k + 2]);
+        if (a >= b) continue;
+        if (!ready) {
+          colors(Y, row);
+          covers?.(Y, much);
+          ready = true;
+        }
+        for (let X = a; X < b; X++) {
+          const c = scaled(row[X - x], much[X - x]);
+          if (!c && QUIET[rule]) continue;
+          const o = Y * s.w + X;
+          s.b[o] = (lowered(combined(rule, c, lifted(s.b[o], depth)), depth) & s.mask) >>> 0;
+        }
+      }
+    }
+  }
 }
 
-// ---- Coding. Numbers of one kind sit together, and most are counted from the one before, because they compress better that way.
+// ---- Coding. Brushes: what a blend paints with and through.
+const BRUSHES = ['none', 'color', 'surface', 'linear', 'radial', 'traps', 'sharp', 'letters'];
+// Which number of the same trapezoid each one is counted from, or -1 for the same number of the one before. Sides usually start at its top and end at its bottom.
+const FROM = [-1, 0, -1, 0, 2, 1, -1, 0, 6, 1];
+// ---- Numbers of one kind sit together, and most are counted from the one before, because they compress better that way.
 /** What both halves of the coding remember between batches. */
 class Memory {
   colors = [];
@@ -225,6 +270,39 @@ export class DeskWriter {
     o.b.push(3);
     for (const s of [24, 16, 8, 0])
       for (let i = 0; i < d.length; i++) o.b.push((((d[i] >>> s) & 255) - guess(d, i, w, s)) & 255);
+  }
+  #brush(b) {
+    const o = this.#o;
+    if (!b) return void o.b.push(0);
+    o.b.push(BRUSHES.indexOf(b.sharp ? 'sharp' : b.kind));
+    if (b.kind === 'color') return this.#color(b.color);
+    if (b.kind === 'traps') {
+      const { n } = b;
+      o.u(n.length / 10);
+      for (let k = 0; k < 10; k++)
+        for (let i = k; i < n.length; i += 10) o.v(n[i] - (FROM[k] < 0 ? (i < 10 ? 0 : n[i - 10]) : n[i - k + FROM[k]]));
+      return;
+    }
+    if (b.kind === 'letters') {
+      const { n } = b;
+      o.u(n.length / 3);
+      for (let k = 0; k < 3; k++) for (let i = k; i < n.length; i += 3) k ? o.v(n[i] - (i < 3 ? 0 : n[i - 3])) : o.u(n[i]);
+      return;
+    }
+    if (b.kind === 'surface') o.u(b.from);
+    o.b.push(b.repeat | (b.smooth ? 4 : 0) | (b.matrix ? 8 : 0));
+    o.v(b.dx);
+    o.v(b.dy);
+    b.matrix?.forEach(v => o.v(v));
+    if (b.kind === 'surface') return;
+    b.n.forEach(v => o.v(v));
+    o.u(b.stops.length);
+    let p = 0;
+    for (const [at, ...c] of b.stops) {
+      o.u(at - p);
+      p = at;
+      for (const v of c) o.b.push(v >> 8, v & 255);
+    }
   }
   /** One batch of operations as bytes. */
   write(ops) {
@@ -300,6 +378,18 @@ export class DeskWriter {
         }
         m.x = x;
         m.y = y;
+      } else if (k === 'blend') {
+        const [at, rule, paint, through, x, y, w, h, rects] = a,
+          again = same(rects, m.cut);
+        o.u(at);
+        o.b.push(rule | (again ? 0 : 16));
+        this.#brush(paint);
+        this.#brush(through);
+        o.v(x);
+        o.v(y);
+        o.u(w);
+        o.u(h);
+        if (!again) this.#rects((m.cut = [...rects]));
       } else throw Error('Unknown operation ' + k);
     }
     o.b.push(0);
@@ -360,6 +450,46 @@ export class DeskReader {
           d[i] = (q >> (7 - (i & 7))) & 1;
         }
         return d;
+      },
+      brush = () => {
+        const kind = BRUSHES[byte()];
+        if (!kind) throw Error('Bad brush');
+        if (kind === 'none') return null;
+        if (kind === 'color') return { kind, color: color() };
+        if (kind === 'traps' || kind === 'sharp') {
+          const many = count(10),
+            n = new Array(many * 10);
+          if (many > LIMITS.traps) throw Error('Too many shapes');
+          for (let k = 0; k < 10; k++)
+            for (let i = k; i < n.length; i += 10) {
+              n[i] = v() + (FROM[k] < 0 ? (i < 10 ? 0 : n[i - 10]) : n[i - k + FROM[k]]);
+              if (!(Math.abs(n[i]) < 2 ** 33)) throw Error('Bad shape');
+            }
+          return { kind: 'traps', sharp: kind === 'sharp', n };
+        }
+        if (kind === 'letters') {
+          const n = new Array(count(3) * 3);
+          for (let k = 0; k < 3; k++) for (let i = k; i < n.length; i += 3) n[i] = k ? v() + (i < 3 ? 0 : n[i - 3]) : u();
+          return { kind, n };
+        }
+        const b = { kind };
+        if (kind === 'surface') b.from = u();
+        const q = byte();
+        b.repeat = q & 3;
+        b.smooth = !!(q & 4);
+        b.dx = v();
+        b.dy = v();
+        b.matrix = q & 8 ? Array.from({ length: 6 }, v) : null;
+        if (!(Math.abs(b.dx) < 65536 && Math.abs(b.dy) < 65536) || b.matrix?.some(n => !(Math.abs(n) < 2 ** 30))) throw Error('Bad brush');
+        if (kind === 'surface') return b;
+        b.n = Array.from({ length: kind === 'linear' ? 4 : 6 }, v);
+        if (b.n.some(n => !(Math.abs(n) <= 2 ** 31))) throw Error('Bad gradient');
+        const many = count(9);
+        if (!many || many > LIMITS.stops) throw Error('Bad gradient');
+        let p = 0;
+        b.stops = Array.from({ length: many }, () => [(p += u()), ...Array.from({ length: 4 }, () => (byte() << 8) | byte())]);
+        if (p > 65536) throw Error('Bad gradient');
+        return b;
       },
       area = (w, h, most) => {
         if (w * h > most) throw Error('Bad size');
@@ -435,6 +565,16 @@ export class DeskReader {
         m.x = x;
         m.y = y;
         out.push([k, at, tint, q & 15, a, m.cut]);
+      } else if (k === 'blend') {
+        const at = u(),
+          q = byte(),
+          rule = q & 15,
+          paint = brush(),
+          through = brush(),
+          area4 = [v(), v(), u(), u()];
+        if (rule > 13 || !paint || paint.kind === 'traps' || paint.kind === 'letters') throw Error('Bad blend');
+        if (q & 16) m.cut = rects();
+        out.push([k, at, rule, paint, through, ...area4, m.cut]);
       } else throw Error('Unknown operation');
     }
     return out;
@@ -466,7 +606,7 @@ function pieces(ops) {
         const n = Math.min(rows, h - j);
         add(['put', at, x, y + j, w, n, d.subarray(j * w, (j + n) * w)], w * n * 4);
       }
-    } else add(op, op[0] === 'put' ? op[6].length * 4 : op[0] === 'letter' ? op[4].length + 8 : 16 + (op.at(-1)?.length ?? 0) * 2 + (op[0] === 'text' ? op[4].length * 2 : 0));
+    } else add(op, op[0] === 'put' ? op[6].length * 4 : op[0] === 'letter' ? op[4].length + 8 : 16 + (op.at(-1)?.length ?? 0) * 2 + (op[0] === 'text' ? op[4].length * 2 : op[0] === 'blend' ? (op[4]?.n?.length ?? 0) * 3 + (op[3].stops?.length ?? 0) * 12 + 60 : 0));
   }
   return out;
 }

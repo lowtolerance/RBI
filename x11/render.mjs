@@ -1,5 +1,5 @@
-// The RENDER extension: pictures, solid colors and smooth letters. Trapezoids, gradients and transforms are not here yet.
-import { over } from '../desk.mjs';
+// The RENDER extension: pictures, gradients, trapezoids and smooth letters, each as one blend where nothing simpler will do.
+import { lifted, proper } from '../brush.mjs';
 import { Refusal, Writer } from './bytes.mjs';
 import { box, shift } from './region.mjs';
 import { PLAIN, bitsToRegion } from './screen.mjs';
@@ -12,52 +12,51 @@ const of = (x, id, kind, code) => {
 };
 const picture = (x, id) => of(x, id, 'picture', 1);
 
-/** A picture's pixels as premultiplied color with opacity. */
-function fetch(x, p, px, py, w, h) {
-  const out = new Uint32Array(w * h);
-  if (p.solid !== undefined) return out.fill(p.solid);
-  const { screen } = x,
-    d = p.drawable,
-    f = p.format,
-    now = p.repeat ? screen.read(d, 0, 0, d.w, d.h) : screen.read(d, px, py, w, h);
-  for (let j = 0, i = 0; j < h; j++)
-    for (let k = 0; k < w; k++, i++) {
-      let v;
-      if (p.repeat) v = now[((((py + j) % d.h) + d.h) % d.h) * d.w + ((((px + k) % d.w) + d.w) % d.w)];
-      else if (px + k < 0 || py + j < 0 || px + k >= d.w || py + j >= d.h) continue;
-      else v = now[i];
-      out[i] = f.rgb ? (f.alpha ? v : (v | 0xff000000) >>> 0) : ((f.depth === 1 ? (v ? 255 : 0) : v) << 24) >>> 0;
-    }
-  return out;
-}
-const solidOf = (x, p) => (p.solid !== undefined ? p.solid : p.repeat && p.drawable.w === 1 && p.drawable.h === 1 ? fetch(x, p, 0, 0, 1, 1)[0] : undefined);
-const times = (a, b) => {
-  const t = a * b + 128;
-  return (t + (t >> 8)) >> 8;
-};
-const scale = (c, m) =>
-  ((times(c >>> 24, m) << 24) | (times((c >> 16) & 255, m) << 16) | (times((c >> 8) & 255, m) << 8) | times(c & 255, m)) >>> 0;
-function combine(op, s, d) {
-  const sa = s >>> 24,
-    da = d >>> 24,
-    F = [[0, 0], [255, 0], [0, 255], [255, 255 - sa], [255 - da, 255], [da, 0], [0, sa], [255 - da, 0], [0, 255 - sa], [da, 255 - sa], [255 - da, sa], [255 - da, 255 - sa], [255, 255]][op];
-  if (!F) throw new Refusal(17, op);
-  let out = 0;
-  for (const k of [24, 16, 8, 0]) out |= Math.min(255, times((s >>> k) & 255, F[0]) + times((d >>> k) & 255, F[1])) << k;
-  return out >>> 0;
-}
-// Work the result out here and send finished pixels. This covers everything without a cheaper way.
-function blend(x, op, dst, X, Y, w, h, colors) {
-  const { screen } = x,
-    d = dst.drawable,
-    f = dst.format,
-    now = screen.read(d, X, Y, w, h);
-  for (let i = 0; i < now.length; i++) {
-    const v = f.rgb ? (f.alpha ? now[i] : (now[i] | 0xff000000) >>> 0) : ((f.depth === 1 ? now[i] * 255 : now[i]) << 24) >>> 0,
-      c = combine(op, colors[i], v);
-    now[i] = f.rgb ? c : f.depth === 1 ? c >>> 31 : c >>> 24;
+const LOOSE = [1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0]; // rules that also act where nothing is painted
+/** A picture as a brush. Place x, y on the target shows place sx, sy of the picture. */
+function brush(x, p, sx, sy, X, Y) {
+  if (p.solid !== undefined) return { kind: 'color', color: p.solid };
+  const dx = sx - X,
+    dy = sy - Y,
+    { repeat, smooth, matrix } = p;
+  if (p.stops) return { kind: p.shape, repeat, matrix, dx, dy, n: p.n, stops: p.stops };
+  const d = p.drawable;
+  if (d.kind === 'pixmap') {
+    // A single repeated pixel is a color.
+    if (repeat && d.w === 1 && d.h === 1) return { kind: 'color', color: lifted(x.screen.read(d, 0, 0, 1, 1)[0], d.depth) };
+    return { kind: 'surface', from: d.surface, repeat, smooth: smooth && !!matrix, matrix, dx, dy };
   }
-  screen.put(d, dst.gc, X, Y, w, h, now);
+  // A window is part of the screen. Scaling or repeating one takes a copy of it first.
+  if (!matrix && !repeat) return { kind: 'surface', from: 0, repeat: 0, smooth: false, matrix: null, dx: dx + d.ax, dy: dy + d.ay };
+  const copy = x.screen.pixmap(d.w, d.h, 24);
+  x.screen.copy(d, copy, { ...look(), inferiors: true }, 0, 0, 0, 0, d.w, d.h);
+  (x.spare ??= []).push(copy);
+  return { kind: 'surface', from: copy.surface, repeat, smooth: smooth && !!matrix, matrix, dx, dy };
+}
+const tidyUp = x => {
+  for (const p of x.spare ?? []) x.screen.release(p);
+  x.spare = null;
+};
+const solidOf = (x, p) => (p.solid !== undefined ? p.solid : p.stops ? undefined : p.repeat && p.drawable.w === 1 && p.drawable.h === 1 ? brush(x, p, 0, 0, 0, 0).color : undefined);
+function blend(x, rule, paint, through, dst, X, Y, w, h) {
+  if (rule > 13) throw new Refusal(17, rule);
+  x.screen.blend(dst.drawable, dst.gc, rule, paint, through, X, Y, w, h);
+}
+const whole = (x, rule, paint, through, dst, [l, t, r, b]) =>
+  LOOSE[rule] ? blend(x, rule, paint, through, dst, 0, 0, dst.drawable.w, dst.drawable.h) : blend(x, rule, paint, through, dst, l, t, r - l, b - t);
+/** Where shapes reach, in whole pixels. */
+function reach(n) {
+  let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < n.length; i += 10) {
+    if (!proper(n, i)) continue;
+    t = Math.min(t, n[i]);
+    b = Math.max(b, n[i + 1]);
+    for (const k of [2, 4, 6, 8]) {
+      l = Math.min(l, n[i + k]);
+      r = Math.max(r, n[i + k]);
+    }
+  }
+  return l > r ? null : [Math.floor(l / 65536), Math.floor(t / 65536), Math.ceil(r / 65536), Math.ceil(b / 65536)];
 }
 function attributes(x, p, r, mask) {
   const names = ['repeat', , , , 'clipX', 'clipY', 'clipMask', , 'inferiors', , , , 'parts'];
@@ -68,12 +67,14 @@ function attributes(x, p, r, mask) {
     else if (i === 4 || i === 5) p.gc[names[i]] = (v << 16) >> 16;
     else if (i === 6) p.gc.clip = v ? bitsToRegion(x.screen, x.pixmap(v)) : null;
     else if (i === 8) p.gc.inferiors = !!v;
+    else if (i === 9) p.smoothEdges = !!v;
   }
 }
 const look = () => ({ rule: PLAIN, planes: 0xffffffff, clip: null, clipX: 0, clipY: 0, inferiors: false });
 
 export const render = {
-  0: (x, c) => c.reply(0, new Writer().u32(0, 11)),
+  // Version 0.10. 0.11 would promise the mixing rules of PDF, such as multiply.
+  0: (x, c) => c.reply(0, new Writer().u32(0, 10)),
   1(x, c) {
     const w = new Writer(),
       direct = (...a) => w.u16(...a);
@@ -99,7 +100,7 @@ export const render = {
       format = FORMATS[fid];
     if (!format) throw new Refusal(x.errors, fid);
     if (format.depth !== drawable.depth) throw new Refusal(8, fid);
-    const p = { kind: 'picture', drawable, format, repeat: 0, gc: look() };
+    const p = { kind: 'picture', drawable, format, repeat: 0, matrix: null, smooth: false, gc: look() };
     attributes(x, p, r, r.u32());
     x.screen.hold(drawable);
     c.own(id, p);
@@ -131,14 +132,33 @@ export const render = {
     const solid = solidOf(x, src);
     if (!mask && (op === 1 || (op === 3 && solid !== undefined && solid >>> 24 === 255)) && solid !== undefined && dst.format.rgb)
       return x.screen.paint(dst.drawable, { ...dst.gc, style: 0 }, box(X, Y, w, h), solid);
-    if (!mask && !src.repeat && src.drawable && src.drawable.depth === dst.drawable.depth && (op === 1 || (op === 3 && !src.format.alpha))) {
-      x.screen.copy(src.drawable, dst.drawable, { ...dst.gc }, sx, sy, X, Y, w, h);
-      return;
+    if (!mask && !src.repeat && !src.matrix && src.drawable && src.drawable.depth === dst.drawable.depth && (op === 1 || (op === 3 && !src.format.alpha))) {
+      const [fits, d] = [sx >= 0 && sy >= 0 && sx + w <= src.drawable.w && sy + h <= src.drawable.h, src.drawable];
+      // Beyond its edges a picture is empty, which a copy would leave out.
+      if (op === 3 || (fits && (d.kind === 'pixmap' || d.seen))) return void x.screen.copy(d, dst.drawable, { ...dst.gc }, sx, sy, X, Y, w, h);
     }
-    const s = fetch(x, src, sx, sy, w, h);
-    if (mask) fetch(x, mask, mx, my, w, h).forEach((v, i) => (s[i] = scale(s[i], v >>> 24)));
-    blend(x, op, dst, X, Y, w, h, s);
+    blend(x, op, brush(x, src, sx, sy, X, Y), mask && brush(x, mask, mx, my, X, Y), dst, X, Y, w, h);
+    tidyUp(x);
   },
+  10(x, c, r) {
+    const op = r.u8();
+    r.skip(3);
+    const src = picture(x, r.u32()),
+      dst = picture(x, r.u32()),
+      fid = r.u32(),
+      sx = r.i16(),
+      sy = r.i16(),
+      n = [];
+    if (fid && !FORMATS[fid]) throw new Refusal(x.errors, fid);
+    if (!dst.drawable) throw new Refusal(8);
+    while (r.left >= 40) for (let i = 0; i < 10; i++) n.push(r.i32());
+    if (!n.length) return;
+    shapes(x, op, src, dst, fid, sx - (n[2] >> 16), sy - (n[3] >> 16), n);
+  },
+  // Triangles, apart, in a strip and in a fan. Each is cut into trapezoids at its middle corner.
+  11: (x, c, r) => triangles(x, r, (p, f) => { for (let i = 0; i + 2 < p.length; i += 3) f(p[i], p[i + 1], p[i + 2]); }),
+  12: (x, c, r) => triangles(x, r, (p, f) => { for (let i = 0; i + 2 < p.length; i++) f(p[i], p[i + 1], p[i + 2]); }),
+  13: (x, c, r) => triangles(x, r, (p, f) => { for (let i = 1; i + 1 < p.length; i++) f(p[0], p[i], p[i + 1]); }),
   17(x, c, r) {
     const id = c.fresh(r.u32());
     c.own(id, { kind: 'glyphset', format: FORMATS[r.u32()], set: { held: 1, glyphs: new Map() } });
@@ -201,11 +221,7 @@ export const render = {
     if (op < 2 || (op === 3 && A === 255)) {
       const v = op ? color : 0;
       x.screen.paint(d, { ...dst.gc, style: 0 }, list, dst.format.rgb ? v : dst.format.depth === 1 ? v >>> 31 : v >>> 24);
-    } else
-      for (const [a, b, e, f] of list) {
-        const X = Math.max(0, a), Y = Math.max(0, b), w = Math.min(d.w, e) - X, h = Math.min(d.h, f) - Y;
-        if (w > 0 && h > 0) blend(x, op, dst, X, Y, w, h, new Uint32Array(w * h).fill(color));
-      }
+    } else for (const [a, b, e, f] of list) blend(x, op, { kind: 'color', color }, null, dst, a, b, e - a, f - b);
   },
   27(x, c, r) {
     const id = c.fresh(r.u32()),
@@ -213,13 +229,30 @@ export const render = {
       hx = r.u16(),
       hy = r.u16(),
       { w, h } = p.drawable;
-    c.own(id, { kind: 'cursor', w, h, hx, hy, pixels: fetch(x, { ...p, repeat: 0 }, 0, 0, w, h) });
+    c.own(id, { kind: 'cursor', w, h, hx, hy, pixels: x.screen.read(p.drawable, 0, 0, w, h).map(v => lifted(v, p.drawable.depth)) });
   },
-  // Filters, so that libraries asking about them get an answer.
+  28(x, c, r) {
+    const p = picture(x, r.u32()),
+      m = Array.from({ length: 9 }, () => r.i32());
+    if (!m[8]) throw new Refusal(2);
+    // Perspective is left out. Nobody seems to use it here.
+    const k = 65536 / m[8],
+      a = m.slice(0, 6).map(v => Math.round(v * k));
+    if (a.some(v => Math.abs(v) >= 2 ** 30)) throw new Refusal(2);
+    p.matrix = a.join() === '65536,0,0,0,65536,0' ? null : a;
+  },
   29(x, c) {
-    c.reply(0, new Writer().u32(0, 1).zero(16).u8(7).text('nearest').pad());
+    const names = ['nearest', 'bilinear', 'fast', 'good', 'best'],
+      w = new Writer().u32(5, 5).zero(16).u16(65535, 65535, 0, 1, 1).zero(2);
+    for (const n of names) w.u8(n.length).text(n);
+    c.reply(0, w);
   },
-  30() {},
+  30(x, c, r) {
+    const p = picture(x, r.u32()),
+      n = r.u16();
+    r.skip(2);
+    p.smooth = ['bilinear', 'good', 'best'].includes(r.text(n));
+  },
   31(x, c, r) {
     const id = c.fresh(r.u32()),
       first = x.objects.get(r.u32());
@@ -228,18 +261,74 @@ export const render = {
   },
   33(x, c, r) {
     const id = c.fresh(r.u32()),
-      [R, G, B, A] = [r.u16(), r.u16(), r.u16(), r.u16()],
-      part = v => Math.round((v * A) / 65535) >> 8;
-    c.own(id, { kind: 'picture', solid: (((A >> 8) << 24) | (part(R) << 16) | (part(G) << 8) | part(B)) >>> 0, gc: look() });
+      [R, G, B, A] = [r.u16(), r.u16(), r.u16(), r.u16()].map(v => v >> 8);
+    // Already multiplied by how solid it is.
+    c.own(id, { kind: 'picture', solid: ((A << 24) | (R << 16) | (G << 8) | B) >>> 0, gc: look() });
   },
+  34: (x, c, r) => gradient(c, r, 'linear', 4),
+  35: (x, c, r) => gradient(c, r, 'radial', 6),
 };
+function gradient(c, r, shape, many) {
+  const id = c.fresh(r.u32()),
+    v = Array.from({ length: many }, () => r.i32()),
+    // Two centers and then two radii, as they come.
+    n = many === 4 ? v : [v[0], v[1], v[4], v[2], v[3], v[5]],
+    count = r.u32();
+  if (!count || count > 1024 || r.left < count * 12) throw new Refusal(2);
+  const at = Array.from({ length: count }, () => r.i32()),
+    stops = at.map((p, i) => {
+      const [R, G, B, A] = [r.u16(), r.u16(), r.u16(), r.u16()];
+      if (p < (i ? at[i - 1] : 0) || p > 65536) throw new Refusal(2);
+      return [p, A, R, G, B];
+    });
+  c.own(id, { kind: 'picture', shape, n, stops, repeat: 0, matrix: null, gc: look() });
+}
+function shapes(x, op, src, dst, fid, sx, sy, n, each = Array.from({ length: n.length / 10 }, (_, i) => n.slice(i * 10, i * 10 + 10))) {
+  const sharp = fid ? FORMATS[fid].depth === 1 : !dst.smoothEdges,
+    paint = brush(x, src, sx, sy, 0, 0),
+    // Without a format each shape is painted on its own. With one they are first put together.
+    all = fid ? [n] : each;
+  for (const k of all) {
+    const area = reach(k);
+    if (area || LOOSE[op]) whole(x, op, paint, { kind: 'traps', sharp, n: k }, dst, area ?? [0, 0, 0, 0]);
+  }
+  tidyUp(x);
+}
+function triangles(x, r, each) {
+  const op = r.u8();
+  r.skip(3);
+  const src = picture(x, r.u32()),
+    dst = picture(x, r.u32()),
+    fid = r.u32(),
+    sx = r.i16(),
+    sy = r.i16(),
+    p = [],
+    n = [];
+  if (fid && !FORMATS[fid]) throw new Refusal(x.errors, fid);
+  while (r.left >= 8) p.push([r.i32(), r.i32()]);
+  if (p.length < 3) return;
+  const apart = [];
+  each(p, (...t) => {
+    const from = n.length;
+    const [a, b, c] = t.sort((u, v) => u[1] - v[1] || u[0] - v[0]),
+      turn = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    if (!turn) return;
+    const long = [...a, ...c],
+      add = (top, end, side) => end > top && n.push(top, end, ...(turn > 0 ? [...long, ...side] : [...side, ...long]));
+    add(a[1], b[1], [...a, ...b]);
+    add(b[1], c[1], [...b, ...c]);
+    apart.push(n.slice(from));
+  });
+  if (n.length) shapes(x, op, src, dst, fid, sx - (p[0][0] >> 16), sy - (p[0][1] >> 16), n, apart);
+}
 
 function glyphs(x, r, size) {
   const op = r.u8();
   r.skip(3);
   const src = picture(x, r.u32()),
-    dst = picture(x, r.u32());
-  r.u32();
+    dst = picture(x, r.u32()),
+    together = r.u32();
+  let origin = null;
   let set = of(x, r.u32(), 'glyphset', 3).set,
     X = 0,
     Y = 0;
@@ -256,6 +345,7 @@ function glyphs(x, r, size) {
     }
     X += r.i16();
     Y += r.i16();
+    origin ??= [X, Y];
     for (let i = 0; i < n; i++) {
       const id = size === 1 ? r.u8() : size === 2 ? r.u16() : r.u32(),
         g = set.glyphs.get(id);
@@ -270,11 +360,32 @@ function glyphs(x, r, size) {
     }
     r.i = (r.i + 3) & ~3;
   }
+  if (!list.length) return;
   const color = solidOf(x, src);
-  if (op === 3 && color !== undefined && dst.format.rgb) return x.screen.letters(dst.drawable, dst.gc, color, list);
-  const d = dst.drawable;
-  for (const [g, a, b] of all) {
-    const s = fetch(x, src, a - (all[0][1] - sx), b - (all[0][2] - sy), g.w, g.h).map((v, i) => scale(v, g.cover[i]));
-    blend(x, op, dst, a, b, g.w, g.h, s);
-  }
+  // Letters that touch add up to one cover when asked to, and count twice otherwise.
+  if (op === 3 && color !== undefined && dst.format.rgb && !(together && touching(all))) return x.screen.letters(dst.drawable, dst.gc, color, list);
+  // The source starts at the first letter's pen, and each letter is a cover.
+  const paint = brush(x, src, sx - origin[0], sy - origin[1], 0, 0),
+    sets = together ? [list] : all.map((_, i) => list.slice(i * 3, i * 3 + 3));
+  sets.forEach((n, i) => {
+    const some = together ? all : [all[i]],
+      l = Math.min(...some.map(q => q[1])),
+      t = Math.min(...some.map(q => q[2]));
+    // Unlike shapes, letters never act beyond the box around them.
+    blend(x, op, paint, { kind: 'letters', n }, dst, l, t, Math.max(...some.map(q => q[1] + q[0].w)) - l, Math.max(...some.map(q => q[2] + q[0].h)) - t);
+  });
+  tidyUp(x);
+}
+function touching(all) {
+  for (let i = 1; i < all.length; i++)
+    for (let k = Math.max(0, i - 8); k < i; k++) {
+      const [g, a, b] = all[i],
+        [h, c, d] = all[k],
+        l = Math.max(a, c),
+        t = Math.max(b, d),
+        r = Math.min(a + g.w, c + h.w),
+        e = Math.min(b + g.h, d + h.h);
+      for (let Y = t; Y < e; Y++) for (let X = l; X < r; X++) if (g.cover[(Y - b) * g.w + X - a] && h.cover[(Y - d) * h.w + X - c]) return true;
+    }
+  return false;
 }

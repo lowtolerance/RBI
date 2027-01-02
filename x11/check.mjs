@@ -1,5 +1,5 @@
 // Runs one session on this server and on a reference X server (Xvfb), with the same keys and pointer moves, and compares every pixel.
-// node x11/check.mjs [folder for pictures]   Needs Xvfb, twm, xterm, nedit and the X bitmap fonts.
+// node x11/check.mjs [folder for pictures, or -] [classic or gtk]   Needs Xvfb, twm, xterm, nedit and the X bitmap fonts.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,8 @@ import { Encoder, quantize } from '../encoder.mjs';
 import { Driver, wait } from './drive.mjs';
 import { XServer } from './server.mjs';
 
-const out = process.argv[2],
+const out = process.argv[2] === '-' ? '' : process.argv[2],
+  which = process.argv[3] ?? 'classic',
   home = mkdtempSync(path.join(tmpdir(), 'rbi-x11-')),
   [REF, OURS] = [81, 82];
 if (out) mkdirSync(out, { recursive: true });
@@ -19,14 +20,35 @@ writeFileSync(
   `NoGrabServer\nRandomPlacement\nOpaqueMove\nTitleFont "8x13"\nMenuFont "8x13"\nIconFont "8x13"\nButton1 = : root : f.menu "main"\nButton1 = : title : f.move\nButton2 = : title : f.raiselower\nButton3 = : title : f.iconify\nmenu "main" {\n"Programs" f.title\n"One" f.beep\n"Two" f.beep\n"Restart" f.twmrc\n}\n`,
 );
 writeFileSync(path.join(home, 'text.txt'), Array.from({ length: 300 }, (_, i) => `Line ${i}: ` + 'the quick brown fox jumps over the lazy dog '.slice(i % 9, 20 + ((i * 7) % 24))).join('\n'));
+mkdirSync(path.join(home, '.config/gtk-3.0'), { recursive: true });
+writeFileSync(path.join(home, '.config/gtk-3.0/settings.ini'), '[Settings]\ngtk-cursor-blink=0\ngtk-enable-animations=0\n');
 writeFileSync(path.join(home, 'rc'), 'PS1="\\$ "\ncd\n');
-const env = n => ({ PATH: process.env.PATH, HOME: home, DISPLAY: ':' + n, LC_ALL: 'C', TERM: 'xterm', NEDIT_HOME: path.join(home, 'nedit' + n) });
+const env = n => ({ PATH: process.env.PATH, HOME: home, DISPLAY: ':' + n, LC_ALL: 'C', TERM: 'xterm', GDK_BACKEND: 'x11', GDK_CORE_DEVICE_EVENTS: '1', NO_AT_BRIDGE: '1', GTK_THEME: 'Adwaita', GSETTINGS_BACKEND: 'memory', XDG_RUNTIME_DIR: path.join(home, 'nedit' + n), NEDIT_HOME: path.join(home, 'nedit' + n) });
 // Each NEdit keeps its own list of recent files, which shows in its menu.
 for (const n of [REF, OURS]) mkdirSync(path.join(home, 'nedit' + n));
 const run = (n, cmd) => spawn('sh', ['-c', 'exec ' + cmd], { env: env(n), stdio: 'ignore', cwd: home });
 const xterm = (more, where) => `xterm ${more} -geometry ${where} -e bash --rcfile rc`;
 
-const steps = [
+const gtk = [
+  ['twm', async run => run('twm')],
+  ['widget factory', async run => run('gtk3-widget-factory'), 5000],
+  ['hover', async (_, d) => d.move(505, 130)],
+  ['toggle', async (_, d) => await d.click()],
+  ['checkbox', async (_, d) => (d.move(80, 431), await wait(200), await d.click())],
+  ['open a list', async (_, d) => (d.move(505, 306), await wait(200), await d.click()), 1500],
+  ['close it', async (_, d) => await d.press(0xff1b), 1200],
+  ['type in a box', async (_, d) => (d.move(200, 306), await wait(200), await d.click(), await wait(300), await d.type(' hello')), 1200],
+  ['slider', async (_, d) => await d.drag(749, 204, 820, 204)],
+  ['page 2', async (_, d) => (d.move(728, 79), await wait(200), await d.click()), 2500],
+  ['page 3', async (_, d) => (d.move(848, 79), await wait(200), await d.click()), 2500],
+  ['mousepad', async run => run('mousepad --disable-server text.txt'), 5000],
+  ['mousepad type', async (_, d) => (d.move(300, 300), await wait(200), await d.click(), await wait(300), await d.type('Typed in Mousepad. ')), 1500],
+  ['mousepad scroll', async (_, d) => await d.click(5, 8, 60), 1500],
+  ['mousepad menu', async (_, d) => await d.press(0xffc7), 1500],
+];
+// The widget factory has a bar that never rests. Wherever it is showing, these rows of it are not compared.
+const RESTLESS = which === 'gtk' ? [590, 145, 910, 153] : [0, 0, 0, 0];
+const classic = [
   ['twm', async run => run('twm')],
   ['xterm', async run => run(xterm('-fn 9x15', '60x20+40+60'))],
   ['smooth xterm', async run => run(xterm('-fa "DejaVu Sans Mono" -fs 11', '50x14+420+330'))],
@@ -47,6 +69,7 @@ const steps = [
   ['iconify', async (_, d) => (d.move(400, 50), await wait(100), await d.click(3))],
 ];
 
+const steps = which === 'gtk' ? gtk : classic;
 const ref = spawn('Xvfb', [':' + REF, '-screen', '0', '1024x768x24', '-noreset', '-linebias', '216', '-extension', 'MIT-SHM', '-extension', 'XKEYBOARD', '-extension', 'SHAPE', '-extension', 'XInputExtension'], { stdio: 'ignore' });
 await wait(1000);
 for (const k of ['SIGTERM', 'SIGINT']) process.on(k, () => process.exit(1));
@@ -111,7 +134,9 @@ for (const [name, act, settle = 900] of steps) {
   let n = 0,
     wrong = 0;
   for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) n++;
+    const X = i % 1024,
+      Y = (i / 1024) | 0;
+    if (a[i] !== b[i] && !(X >= RESTLESS[0] && X < RESTLESS[2] && Y >= RESTLESS[1] && Y < RESTLESS[3])) n++;
     if (near[i] !== far[i]) wrong++;
   }
   if (out) {

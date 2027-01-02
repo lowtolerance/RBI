@@ -23,10 +23,9 @@ function unseen(ops) {
     else {
       const wasted = g && !g.read;
       if (wasted) g.all.push(i);
-      if (READS.has(op[0]) && op[2] !== at) {
-        const from = gone.get(op[2]);
-        if (from) from.read = true;
-      }
+      // A wasted step counts as reading too. That sends a little more than needed, and is never wrong.
+      const from = READS.has(op[0]) ? [op[2]] : op[0] === 'blend' ? [op[3].from, op[4]?.from] : [];
+      for (const id of from) if (id !== undefined && id !== at && gone.has(id)) gone.get(id).read = true;
       if (op[0] === 'make') {
         if (wasted) for (const j of g.all) keep[j] = 0;
         gone.delete(at);
@@ -57,7 +56,7 @@ export class Screen {
   emit(op) {
     const last = this.ops.at(-1);
     this.desk[op[0]](...op.slice(1));
-    this.cost += op[0] === 'put' ? op[6].length : 8 + (op.at(-1)?.length ?? 0) + (op[0] === 'text' ? op[4].length : 0);
+    this.cost += op[0] === 'put' ? op[6].length : op[0] === 'blend' ? 30 + op[9].length + (op[4]?.n?.length ?? 0) : 8 + (op.at(-1)?.length ?? 0) + (op[0] === 'text' ? op[4].length : 0);
     // Neighbors of the same kind become one.
     if (op[0] === 'fill' && last?.[0] === 'fill' && op[1] === last[1] && op[2] === last[2] && op[3] === PLAIN && last[3] === PLAIN && op[4] === last[4])
       last[5].push(...op[5]);
@@ -325,6 +324,19 @@ export class Screen {
     for (let i = 0; i < list.length; i += 3) out.push(list[i], list[i + 1] + t.ox, list[i + 2] + t.oy);
     if (out.length) this.emit(['text', t.id, color, gc?.rule ?? PLAIN, out, flat(t.clip)]);
   }
+  /** Paint part of a drawable with one brush through another. Places in brushes and the box are the drawable's own. */
+  blend(d, look, rule, paint, through, x, y, w, h) {
+    const t = this.target(d, look),
+      s = this.desk.at(t.id),
+      box1 = both(both(box(t.ox + x, t.oy + y, w, h), [[0, 0, s.w, s.h]]), t.clip);
+    if (!box1.length) return;
+    // Only the part that can show.
+    const l = Math.min(...box1.map(r => r[0])),
+      u = Math.min(...box1.map(r => r[1])),
+      r = Math.max(...box1.map(q => q[2])),
+      b = Math.max(...box1.map(q => q[3]));
+    this.emit(['blend', t.id, rule, moved(paint, t.ox, t.oy), moved(through, t.ox, t.oy), l, u, r - l, b - u, flat(t.clip)]);
+  }
   /** Pixels as they are now. Outside the screen they are 0. */
   read(d, x, y, w, h) {
     const s = this.desk.at(d.kind === 'pixmap' ? d.surface : SCREEN),
@@ -336,6 +348,13 @@ export class Screen {
         if (ox + i >= 0 && oy + j >= 0 && ox + i < s.w && oy + j < s.h) out[j * w + i] = s.b[(oy + j) * s.w + ox + i];
     return out;
   }
+}
+/** A brush for somewhere else on the surface. */
+function moved(b, x, y) {
+  if (!b || b.kind === 'color' || (!x && !y)) return b;
+  if (b.kind === 'letters') return { ...b, n: b.n.map((v, i) => (i % 3 ? v + (i % 3 === 1 ? x : y) : v)) };
+  if (b.kind === 'traps') return { ...b, n: b.n.map((v, i) => v + 65536 * (i % 10 < 2 || i % 2 ? y : x)) };
+  return { ...b, dx: b.dx - x, dy: b.dy - y };
 }
 /** The set pixels of a one-bit picture as a region. */
 export function bitsToRegion(screen, p) {

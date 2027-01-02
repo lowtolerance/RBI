@@ -2,17 +2,19 @@
 
 A small X server, in plain JavaScript, that describes what applications draw instead of sending the picture. Programs connect to it as to any X server. It answers their questions itself, keeps the screen, and writes RBI packets with the fills, copies, patterns and letters that changed.
 
-It runs xterm and NEdit under twm with the same pixels as Xvfb. Window Maker, xfig, xcalc, Tk programs and a Qt 5 editor also start and draw, but have not been compared.
+It runs xterm, NEdit, Mousepad and GTK 3's widget factory under twm with the same pixels as Xvfb. Window Maker, gedit, GTK 3's demo, xfig, xcalc, xclock, xeyes, Tk programs and a Qt 5 editor also start and draw, but have not been compared.
 
 ## Try it
 
 ```sh
 node x11/demo.mjs :20 twm xterm      # counts packets and bytes, shows nothing
 node x11/check.mjs pictures          # one session here and on Xvfb, every pixel compared
+node x11/check.mjs pictures gtk      # the same for two GTK 3 programs
 node x11/fuzz.mjs 1 800              # random drawing requests, compared the same way
+node x11/fuzz-render.mjs 1 800       # random RENDER requests
 ```
 
-The checks need Xvfb, twm, xterm, nedit, xfonts-base and xfonts-75dpi.
+The checks need Xvfb, twm, xterm, nedit, xfonts-base and xfonts-75dpi, and the GTK one gtk-3-examples and mousepad.
 
 `check.mjs` also decodes every packet with the reference player and compares that.
 
@@ -46,11 +48,26 @@ One session at 1024×768. "Differences" is the same screen sent by `repaint` in 
 
 Each letter's artwork is sent the first time it is drawn.
 
+GTK 3 draws each part of a window that changes from scratch, in a hidden picture, and then shows it. Scrolling and menus are still cheap. Small changes cost more than the pixels they end up changing:
+
+| Step | Bytes | Differences |
+| --- | ---: | ---: |
+| Open the GTK 3 widget factory | 50,073 | 38,755 |
+| Press a button in it | 14,503 | 376 |
+| Drag a slider in it | 79,925 | 7,030 |
+| Show another page | 44,850 | 49,433 |
+| Open Mousepad | 14,543 | 22,987 |
+| Type in Mousepad | 5,283 | 3,017 |
+| Scroll it, 8 notches | 985 | 27,809 |
+| Open its menu | 1,666 | 10,786 |
+
+A bar in the widget factory moves all the time, and is part of its numbers.
+
 ## What RBI gained
 
 Both are general. Nothing in them knows about X.
 
-- **DESK1** ([DESK1.md](../DESK1.md), [desk.mjs](../desk.mjs)), a stream of its own. Surfaces hold full 32-bit color and are made and dropped at any time. Operations: fill, copy, tile, stencil, new pixels, letter artwork, and letters tinted with one color, smooth edges included. All sixteen X mixing rules work.
+- **DESK1** ([DESK1.md](../DESK1.md), [desk.mjs](../desk.mjs)), a stream of its own. Surfaces hold full 32-bit color and are made and dropped at any time. Operations: fill, copy, tile, stencil, new pixels, letter artwork, and letters tinted with one color, smooth edges included. All sixteen X mixing rules work. One more, blend, paints with a color, a surface or a gradient through shapes, letters or another surface.
 - **The same desk inside an ordinary RBI picture**, turned on with `desk: true` in the setup, sent as edit 20 and shown by the drawing list's `view`. For a picture that mixes desktop parts with others.
 
 The mouse pointer is sent as a shape and worn by the viewer's own pointer, so moving it costs nothing on the way back.
@@ -73,8 +90,9 @@ The reader limits surfaces, pixels, letters and artwork, and refuses packets tha
 
 ## Not done
 
-- RENDER trapezoids, gradients and transforms. xclock and xeyes need the first. GTK 3 and GTK 4 programs do not draw yet.
-- The paint differ for programs that upload whole windows. Uploads are only cut to the part that changed, so scrolling in Qt is expensive.
+- XInput 2. GTK 4 programs do not start without it.
+- RENDER's conical gradients, convolution filters, perspective, separate covers for each color, and the mixing rules of PDF. Adding "what there is room for" to a picture without color is not always exact.
+- The paint differ for programs that upload whole windows, and for GTK 3's small changes. Uploads are only cut to the part that changed, so scrolling in Qt is expensive.
 - Extensions other than RENDER, BIG-REQUESTS and XTEST. No shaped windows, no OpenGL.
 - Thick sloping lines, slices of ellipses and thin curves are close, not exact. So are some outlines with no width or height.
 - Scaled fonts, non-US keyboards, color stripes at letter edges, big-endian clients.

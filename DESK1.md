@@ -43,6 +43,22 @@ One byte, 1 for raw Deflate with the last 32 KB unpacked as the dictionary and 0
 | 8 | letter | u number, width, height, one byte. 1: a bit a pixel. 0: a byte a pixel |
 | 9 | free | u count, then v each letter, from the one before |
 | 10 | text | u surface, one byte of mixing rule and 16 if new rectangles follow the color, color, perhaps rectangles, u count, u letters, v across, v down |
+| 11 | blend | u surface, one byte of rule and 16 if new rectangles come last, a brush to paint with, a brush to paint through, v x, v y, u width, u height, perhaps rectangles |
+
+**Blend** paints a box. Only what is inside the last rectangles sent, by text or blend, changes. Rules, for premultiplied colors: 0 clear, 1 replace, 2 keep, 3 over, 4 under, 5 in, 6 keep in, 7 out, 8 keep out, 9 atop, 10 under atop, 11 either, 12 add, 13 add what there is room for. [brush.mjs](brush.mjs) has the arithmetic, which both ends must follow to the last bit.
+
+**Brush:** one byte, then what it needs.
+
+| | Brush | Needs |
+| --- | --- | --- |
+| 0 | none | To paint through: everything |
+| 1 | color | A color |
+| 2 | surface | u surface, and a place |
+| 3, 4 | linear, radial | A place, then v numbers in 1/65536 pixel: two points, or two circles as x, y and radius. Then u how many stops, and each: u from the one before in 1/65536, and alpha, red, green and blue in two bytes each, high first, not premultiplied |
+| 5, 6 | shapes | Only to paint through. 5 has smooth edges, 6 sharp. u how many trapezoids, then ten runs of v in 1/65536 pixel: top, bottom, and x, y, x, y of a line on the left and one on the right. Top and the first x of each side count from the trapezoid before, and the others from top, bottom or that x |
+| 7 | letters | Only to paint through. u how many, then runs: u letter, v left, v top, each from the one before |
+
+**Place:** one byte: 0 nothing beyond the edges, 1 repeat, 2 stretch the edge, 3 repeat in a mirror, plus 4 to smooth and 8 if a matrix follows. Then v x and v y to add to a pixel's place, and perhaps six v, in 1/65536, two rows of three.
 
 **Mixing:** one byte. The low four bits are one of the sixteen ways to combine new and old bits, 3 being to replace. 16 more means u follows, a mask of the bits that may change.
 
@@ -62,4 +78,4 @@ Input uses what terminals have: `?1003` and `?1016` for the mouse in pixels, and
 
 ## Limits
 
-`LIMITS` in desk.mjs. 4 MiB a packet, 48 MiB unpacked. `DeskStream` splits larger work over several packets.
+`LIMITS` in desk.mjs. 100,000 trapezoids and 1,024 stops in a brush. 4 MiB a packet, 48 MiB unpacked. `DeskStream` splits larger work over several packets.

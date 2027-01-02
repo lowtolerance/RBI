@@ -123,11 +123,19 @@ export class Input {
     }
     return null;
   }
+  /** A key goes to the window under the pointer if that is inside the focus, and to the focus otherwise. */
+  #offerKey(e, bits, only) {
+    const f = this.focus;
+    if (!f) return null;
+    if (f === 'pointer') return this.#offer(e, bits, this.over, only);
+    return this.#offer(e, bits, inside(this.over, f) ? this.over : f, only, f);
+  }
   #send(e, bits, from) {
     const g = e.type < 4 ? this.keyGrab : this.pointerGrab;
     if (!g) return this.#offer(e, bits, from);
     if (g.owner) {
-      const hit = this.#offer(e, bits, from, g.client);
+      // Keys go where they would without the grab, if that belongs to the same client.
+      const hit = e.type < 4 ? this.#offerKey(e, bits, g.client) : this.#offer(e, bits, from, g.client);
       if (hit) return hit;
     }
     if (e.type < 4 || g.mask & bits) this.#tell(g.client, g.win, e, g.mask);
@@ -184,6 +192,7 @@ export class Input {
       this.down.add(e.detail);
       if (passive) {
         this.keyGrab = { ...passive, passive: true, code: e.detail };
+        this.#focused(this.focus, passive.win, GRAB);
         this.#tell(passive.client, passive.win, event, 0);
         if (passive.sync) this.held.pointer = [];
         if (passive.syncKeys) this.held.keyboard = [];
@@ -191,13 +200,9 @@ export class Input {
         return;
       }
     } else this.down.delete(e.detail);
-    const bits = press ? 1 : 2,
-      f = this.focus;
+    const bits = press ? 1 : 2;
     if (this.keyGrab) this.#send(event, bits, this.over);
-    else if (f === 'pointer') this.#offer(event, bits, this.over);
-    else if (f) {
-      if (!inside(this.over, f) || !this.#offer(event, bits, this.over, null, f)) if (!inside(this.over, f)) this.#offer(event, bits, f, null, f);
-    }
+    else this.#offerKey(event, bits);
     if (!press && this.keyGrab?.passive && this.keyGrab.code === e.detail) this.ungrabKeys();
     this.#stepped('keyboard', event);
   }
@@ -251,7 +256,7 @@ export class Input {
     const g = this.keyGrab;
     if (!g) return;
     this.keyGrab = null;
-    if (!g.passive) this.#focused(this.s.windowAlive(g.win) ? g.win : null, this.focus, UNGRAB);
+    this.#focused(this.s.windowAlive(g.win) ? g.win : null, this.focus, UNGRAB);
     this.#thaw('keyboard');
   }
   #thaw(device) {
@@ -333,12 +338,35 @@ export class Input {
       for (const [c, m] of w.masks) if (m & 0x200000) c.event(new Writer().u8(type, detail).u16(0).u32(w.id).u8(mode));
     };
     const real = w => w && w !== 'pointer',
-      { root } = this.s.screen;
-    if (real(from) && real(to)) return this.#trail(from, to, (w, d) => say(10, w, d), (w, d) => say(9, w, d));
-    if (real(from)) up(from).forEach((w, i) => say(10, w, i ? 4 : 3));
-    else say(10, root, from ? 6 : 7);
-    if (real(to)) up(to).reverse().forEach((w, i, l) => say(9, w, i === l.length - 1 ? 3 : 4));
-    else say(9, root, to ? 6 : 7);
+      { root } = this.s.screen,
+      p = this.over,
+      // Windows below w that hold the pointer hear of it too, with a detail of their own.
+      below = w => (p !== w && inside(p, w) ? up(p, w) : []),
+      out = (w, d) => say(10, w, d),
+      into = (w, d) => say(9, w, d),
+      leave = list => list.forEach(w => out(w, 5)),
+      enter = list => [...list].reverse().forEach(w => into(w, 5));
+    if (real(from) && real(to)) {
+      if (!(inside(to, from) && from !== to && (inside(p, to) || inside(to, p)))) leave(below(from));
+      this.#trail(from, to, out, into);
+      if (!(inside(from, to) && (inside(p, from) || inside(from, p)))) enter(below(to));
+      return;
+    }
+    if (real(from)) {
+      leave(below(from));
+      up(from).forEach((w, i) => out(w, i ? 4 : 3));
+    } else {
+      if (from) leave(up(p));
+      out(root, from ? 6 : 7);
+    }
+    if (real(to)) {
+      const path = up(to).reverse();
+      path.forEach((w, i) => into(w, i === path.length - 1 ? 3 : 4));
+      enter(below(to));
+    } else {
+      into(root, to ? 6 : 7);
+      if (to) enter(up(p));
+    }
   }
   setFocus(w, revert) {
     if (w && w !== 'pointer' && !this.s.screen.viewable(w)) throw new Refusal(8, w.id);
