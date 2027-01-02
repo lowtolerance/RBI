@@ -247,8 +247,8 @@ function mask(clip,s) {
 
 const box = (w,h)=>[['r',0,0,w,h]];
 const bounds = shapes=>{ let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const s of shapes) for (const [x,y] of s) { a = Math.min(a,x); b = Math.min(b,y); c = Math.max(c,x); d = Math.max(d,y); } return [a,b,c,d]; };
-// Words go when something solid is drawn over them.
-const wipe = (s,[a,b,x,y])=>{ if (s.words.length) s.words = s.words.filter(w=>!(w.x >= a-1 && w.x <= x+1 && w.y >= b-1 && w.y <= y+1)); };
+// Words go when something solid is drawn over them, and all of them when it covers the surface.
+const wipe = (s,[a,b,x,y])=>{ if (a <= 0 && b <= 0 && x >= s.w && y >= s.h) s.words = []; else if (s.words.length) s.words = s.words.filter(w=>!(w.x >= a-1 && w.x <= x+1 && w.y >= b-1 && w.y <= y+1)); };
 const opaque = c=>c.alpha > .6;
 
 function paint(s,shapes,c,even) {
@@ -320,7 +320,7 @@ export const draw = {
       }
     });
     // Words on a surface arrive with it.
-    for (const w of src.words ?? []) if (s.words.length < 3000 && w.x >= sx && w.x <= sx+sw && w.y >= sy && w.y <= sy+sh) {
+    for (const w of [...(src.words ?? [])]) if (s.words.length < 3000 && w.x >= sx && w.x <= sx+sw && w.y >= sy && w.y <= sy+sh) {
       const x = (w.x-sx)/sw*dw, y = (w.y-sy)/sh*dh, {m} = c;
       s.words.push({...w,x:m[0]*x+m[2]*y+m[4],y:m[1]*x+m[3]*y+m[5],size:w.size*Math.abs(dh/sh)*Math.hypot(m[2],m[3])});
     }

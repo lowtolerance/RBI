@@ -59,7 +59,7 @@ A number that is used again replaces what it stood for. Numbers start at 1.
 
 ## Words
 
-A surface has words beside its pixels: text, place, size, side and color. They go when something more than 60% solid covers their middle. A terminal can show them as real characters, which also keeps them readable, searchable and speakable.
+A surface has words beside its pixels: text, place, size, side and color. They go when something more than 60% solid covers their middle, and all go when it covers the surface. A terminal can show them as real characters, which also keeps them readable, searchable and speakable.
 
 ## Limits
 
@@ -67,9 +67,19 @@ A surface has words beside its pixels: text, place, size, side and color. They g
 
 It does not bound drawing time. A small packet can ask for a lot of overlapping paint.
 
+## In a terminal
+
+[Relay](https://github.com/lowtolerance/Relay/blob/experimental/vector1/rbi/VECTOR1.md) draws this natively on its branch of the same name and lists `VECTOR1` in its XTVERSION reply. Framing, receipts and recovery are [RBI1's](PROTOCOL.md). The setup is:
+
+    {"setup":{"vector":1,"at":[10,2,60,20],"back":1052732},"images":[]}
+
+`at` is where the picture goes, as column, row, columns and rows. Without it, the picture fills the grid. `back` is the color behind it as one number, and black if left out. Each frame's packet is one of the packets above. The first surface on view is shown.
+
+After a reset, send a new setup and then a packet from a new encoder that holds everything: each surface's size, its pixels as a `put`, and its words.
+
 ## Not there yet
 
-- **Relay does not draw this.** There is no capability name on the wire, no framing beyond the packet and no native renderer. This one is JavaScript and takes 20 to 120 ms for a busy 640 x 400 picture.
 - No shadows or filters, and no letter shapes. Turned or stretched words are only placed.
-- Nobody can join halfway. That needs a packet with everything in it.
+- The player here is JavaScript and takes 20 to 120 ms for a busy 640 x 400 picture. Relay's takes 4 to 9.
+- Only one surface can be shown in a terminal.
 - Edges are within about 1/64 pixel of where the source put them.

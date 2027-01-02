@@ -174,3 +174,10 @@ test('a damaged packet is refused, and so is all that follows', () => {
   const big = new VectorEncoder().frame([size(4096, 4096), { ...size(4096, 4096), surface: 2 }]);
   assert.throws(() => new Player().frame(big), /too many pixels/);
 });
+
+test('a surface drawn onto itself copies its words once',() => {
+  const { send, p } = pair();
+  send([size(), { kind: 'text', surface: 1, m: I, at: [5, 10], text: 'hi', n: [9], color: [9, 9, 9], style: {} }]);
+  send([{ kind: 'copy', surface: 1, m: I, at: [0, 20], from: { surface: 1 }, n: [0, 0, 64, 20, 64, 20], style: {} }]);
+  assert.deepEqual(p.surfaces.get(1).words.map(w => Math.round(w.y)), [7, 27]);
+});
