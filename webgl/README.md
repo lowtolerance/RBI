@@ -38,6 +38,10 @@ Yes. Three.js, Babylon.js and PixiJS run unmodified, and their pictures come out
 
 `reader.notes` says what was not exact.
 
+## Among text
+
+`../scene3/among.mjs` puts scenes and 2D canvases in one stream for a client that lists `PLACE2`. [VECTOR1.md](../VECTOR1.md) describes it, and [Carrier](https://github.com/lowtolerance/Carrier/tree/experimental/webgl-in-page) uses it to show WebGL canvases in place on a page.
+
 ## Not drawn, or only roughly
 
 - **Shadows**, mirrors and anything else a page draws into a picture and then uses on a thing. Shadows are simply absent.

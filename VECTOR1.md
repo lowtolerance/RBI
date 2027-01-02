@@ -93,6 +93,25 @@ The message has no number and gets no answer. Send it with the text it belongs t
 
 [TAF](https://github.com/lowtolerance/TAF/blob/experimental/rbi-pictures/docs/pictures.md) sends this, and [Carrier](https://github.com/lowtolerance/Carrier/tree/experimental/canvas-in-page) uses it for canvases on web pages.
 
+## Scenes as well: PLACE2
+
+A client that lists `SCENE3` and `PLACE2` takes 3D scenes in the same stream, for pages that have both. The setup then says so:
+
+    {"setup":{"vector":1,"place":1,"scenes":1},"images":[]}
+
+Everything about places stays as above. Only the packets differ. Each starts with an unsigned number, 7 bits to a byte with the low bits first, that says what it is for:
+
+| Number | Then | Meaning |
+| ---: | --- | --- |
+| 0 | a VECTOR1 packet | Shapes |
+| 1 | id, a SCENE3 packet | The next step of a scene |
+| 2 | id, width, height, a SCENE3 packet | A new scene, from a new encoder. Replaces one with the same id |
+| 3 | id | A scene that is over |
+
+Width and height are the canvas's, up to 8,192. The scene fills as much of the middle of its 640 x 480 as has that shape, and only that part is shown. Ids stand where surfaces do in a place, and should not be used by surfaces too. A client holds four scenes at once. One out of sight goes on without being drawn. Scenes have no sound here.
+
+[scene3/among.mjs](scene3/among.mjs) writes and reads these labels.
+
 ## Not there yet
 
 - No shadows or filters, and no letter shapes. Turned or stretched words are only placed.

@@ -19,7 +19,8 @@
     "./vector-raster": "./vector-raster.mjs",
     "./webgl": "./webgl/index.mjs",
     "./webgl-context": "./webgl/context.mjs",
-    "./scene3": "./scene3/scene.mjs"
+    "./scene3": "./scene3/scene.mjs",
+    "./among": "./scene3/among.mjs"
   },
   "scripts": { "test": "node --test", "demo": "node example.mjs" }
 }
