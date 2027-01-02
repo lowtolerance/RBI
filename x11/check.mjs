@@ -1,5 +1,5 @@
 // Runs one session on this server and on a reference X server (Xvfb), with the same keys and pointer moves, and compares every pixel.
-// node x11/check.mjs [folder for pictures, or -] [classic or gtk]   Needs Xvfb, twm, xterm, nedit and the X bitmap fonts.
+// node x11/check.mjs [folder for pictures, or -] [classic, gtk or qt]   Needs Xvfb, twm, xterm, nedit and the X bitmap fonts.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +23,7 @@ writeFileSync(path.join(home, 'text.txt'), Array.from({ length: 300 }, (_, i) =>
 mkdirSync(path.join(home, '.config/gtk-3.0'), { recursive: true });
 writeFileSync(path.join(home, '.config/gtk-3.0/settings.ini'), '[Settings]\ngtk-cursor-blink=0\ngtk-enable-animations=0\n');
 writeFileSync(path.join(home, 'rc'), 'PS1="\\$ "\ncd\n');
-const env = n => ({ PATH: process.env.PATH, HOME: home, DISPLAY: ':' + n, LC_ALL: 'C', TERM: 'xterm', GDK_BACKEND: 'x11', GDK_CORE_DEVICE_EVENTS: '1', NO_AT_BRIDGE: '1', GTK_THEME: 'Adwaita', GSETTINGS_BACKEND: 'memory', XDG_RUNTIME_DIR: path.join(home, 'nedit' + n), NEDIT_HOME: path.join(home, 'nedit' + n) });
+const env = n => ({ PATH: process.env.PATH, HOME: home, DISPLAY: ':' + n, LC_ALL: 'C', TERM: 'xterm', GDK_BACKEND: 'x11', QT_QPA_PLATFORM: 'xcb', QT_CURSOR_FLASH_TIME: '0', GDK_CORE_DEVICE_EVENTS: '1', NO_AT_BRIDGE: '1', GTK_THEME: 'Adwaita', GSETTINGS_BACKEND: 'memory', XDG_RUNTIME_DIR: path.join(home, 'nedit' + n), NEDIT_HOME: path.join(home, 'nedit' + n) });
 // Each NEdit keeps its own list of recent files, which shows in its menu.
 for (const n of [REF, OURS]) mkdirSync(path.join(home, 'nedit' + n));
 const run = (n, cmd) => spawn('sh', ['-c', 'exec ' + cmd], { env: env(n), stdio: 'ignore', cwd: home });
@@ -45,6 +45,16 @@ const gtk = [
   ['mousepad type', async (_, d) => (d.move(300, 300), await wait(200), await d.click(), await wait(300), await d.type('Typed in Mousepad. ')), 1500],
   ['mousepad scroll', async (_, d) => await d.click(5, 8, 60), 1500],
   ['mousepad menu', async (_, d) => await d.press(0xffc7), 1500],
+];
+const qt = [
+  ['twm', async run => run('twm')],
+  ['featherpad', async run => run('featherpad --standalone text.txt'), 5000],
+  ['type', async (_, d) => (d.move(300, 300), await wait(200), await d.click(), await wait(300), await d.type('Typed in FeatherPad. ')), 1500],
+  ['scroll', async (_, d) => await d.click(5, 8, 60), 1500],
+  ['select', async (_, d) => await d.drag(150, 250, 400, 380), 1200],
+  ['menu', async (_, d) => (d.move(70, 60), await wait(200), await d.click()), 1500],
+  ['menu gone', async (_, d) => await d.press(0xff1b), 1200],
+  ['drag window', async (_, d) => await d.drag(250, 62, 400, 160), 1500],
 ];
 // The widget factory has a bar that never rests. Wherever it is showing, these rows of it are not compared.
 const RESTLESS = which === 'gtk' ? [590, 145, 910, 153] : [0, 0, 0, 0];
@@ -69,7 +79,7 @@ const classic = [
   ['iconify', async (_, d) => (d.move(400, 50), await wait(100), await d.click(3))],
 ];
 
-const steps = which === 'gtk' ? gtk : classic;
+const steps = { gtk, qt }[which] ?? classic;
 const ref = spawn('Xvfb', [':' + REF, '-screen', '0', '1024x768x24', '-noreset', '-linebias', '216', '-extension', 'MIT-SHM', '-extension', 'XKEYBOARD', '-extension', 'SHAPE', '-extension', 'XInputExtension'], { stdio: 'ignore' });
 await wait(1000);
 for (const k of ['SIGTERM', 'SIGINT']) process.on(k, () => process.exit(1));

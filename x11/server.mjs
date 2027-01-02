@@ -95,17 +95,17 @@ export class XServer {
   /** Everything since the last call as DESK1 packets. Usually one, and none when nothing changed. */
   frames() {
     this.#dressPointer();
-    const ops = this.screen.take(),
+    const { log } = this.screen,
       pointer = this.#look(),
       look = JSON.stringify(pointer);
-    if (!ops.length && look === this.#shown) return [];
+    if (!log.steps.length && look === this.#shown) return [];
     this.#shown = look;
-    return this.#stream.packets(ops, [[SCREEN, 0, 0, 0]], pointer);
+    return log.packets(this.#stream, [[SCREEN, 0, 0, 0]], pointer);
   }
   /** A new start: everything a viewer that knows nothing needs. What frames() returns next follows on from it. */
   snapshot() {
     this.#dressPointer();
-    this.screen.take();
+    this.screen.log.clear();
     this.#stream = new DeskStream();
     this.#shown = '';
     const { desk } = this.screen,
@@ -122,7 +122,7 @@ export class XServer {
   }
   /** How much is waiting to be sent, as a rough count of numbers. */
   get waiting() {
-    return this.screen.cost;
+    return this.screen.log.cost;
   }
   /** Stop listening to applications for a while, so that they wait as they would for a slow screen. */
   pause() {

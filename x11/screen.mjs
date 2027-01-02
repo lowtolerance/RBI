@@ -1,46 +1,21 @@
 // The window tree and everything drawn into it, as desk operations. Windows share one surface. Each pixmap has its own.
 import { Desk } from '../desk.mjs';
+import { DeskLog } from '../thrift.mjs';
 import { area, both, box, flat, join, minus, shift, tidy } from './region.mjs';
 
 export const SCREEN = 0,
   CURSOR = 1,
+  SPARE = 2,
   PLAIN = 3,
   ALL = 0xffffffff;
 // How far old content moves when a window grows, for each gravity: none, half or all of the growth.
 const PULL = [[0, 0], [0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];
 
-const READS = new Set(['copy', 'tile', 'stencil']);
-/** Leaves out surfaces that came and went between two frames without anything else reading them, such as pictures for pointers. */
-function unseen(ops) {
-  const gone = new Map(); // surfaces dropped later on, going backward
-  const keep = new Uint8Array(ops.length).fill(1);
-  for (let i = ops.length - 1; i >= 0; i--) {
-    const op = ops[i],
-      at = op[1],
-      g = gone.get(at);
-    if (op[0] === 'drop') gone.set(at, { all: [i], read: false });
-    else if (op[0] === 'letter' || op[0] === 'free') continue;
-    else {
-      const wasted = g && !g.read;
-      if (wasted) g.all.push(i);
-      // A wasted step counts as reading too. That sends a little more than needed, and is never wrong.
-      const from = READS.has(op[0]) ? [op[2]] : op[0] === 'blend' ? [op[3].from, op[4]?.from] : [];
-      for (const id of from) if (id !== undefined && id !== at && gone.has(id)) gone.get(id).read = true;
-      if (op[0] === 'make') {
-        if (wasted) for (const j of g.all) keep[j] = 0;
-        gone.delete(at);
-      }
-    }
-  }
-  return ops.filter((_, i) => keep[i]);
-}
-
 export class Screen {
   desk = new Desk();
-  ops = [];
-  cost = 0;
+  log = new DeskLog(this.desk, SPARE);
   #ids = [];
-  #next = 2;
+  #next = 3;
   #letters = [];
   #letter = 1;
   constructor(w, h, rootId) {
@@ -52,22 +27,9 @@ export class Screen {
     this.root.bg = { pixel: 0 };
     this.#layout();
   }
-  /** Queue an operation for the client and carry it out here. */
+  /** Carry out an operation here, and queue it for the client. */
   emit(op) {
-    const last = this.ops.at(-1);
-    this.desk[op[0]](...op.slice(1));
-    this.cost += op[0] === 'put' ? op[6].length : op[0] === 'blend' ? 30 + op[9].length + (op[4]?.n?.length ?? 0) : 8 + (op.at(-1)?.length ?? 0) + (op[0] === 'text' ? op[4].length : 0);
-    // Neighbors of the same kind become one.
-    if (op[0] === 'fill' && last?.[0] === 'fill' && op[1] === last[1] && op[2] === last[2] && op[3] === PLAIN && last[3] === PLAIN && op[4] === last[4])
-      last[5].push(...op[5]);
-    else if (op[0] === 'text' && last?.[0] === 'text' && [1, 2, 3].every(i => op[i] === last[i]) && op[5].join() === last[5].join()) last[4].push(...op[4]);
-    else this.ops.push(op);
-  }
-  take() {
-    const o = unseen(this.ops);
-    this.ops = [];
-    this.cost = 0;
-    return o;
+    this.log.add(op);
   }
 
   // ---- Pixmaps. Several things can hold one, and its surface goes when the last lets go.

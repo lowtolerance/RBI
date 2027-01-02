@@ -18,6 +18,14 @@ for (const packet of stream.packets(ops, [[0, 0, 0, 0]])) viewer.frame(packet);
 viewer.show(); // { w, h, pixels }, 0xRRGGBB
 ```
 
+**Spending less.** A program may redraw a whole window to change one button, or upload its picture after every scroll. `DeskLog` in [thrift.mjs](thrift.mjs) keeps what a frame began with, splits the frame into parts that do not touch, and tries the heavier ones both ways: as the operations that made them, or as what changed in the pixels, written as copies, fills and puts. The smaller one is sent. The format and the viewer are the same either way.
+
+```js
+const desk = new Desk(), log = new DeskLog(desk, 2); // 2: a surface number you never use
+log.add(['make', 0, 320, 200, 24]);                   // carries it out on desk as well
+log.packets(stream, [[0, 0, 0, 0]], null);            // everything since the last call
+```
+
 To let somebody in later, start a new `DeskStream` and make, put and letter everything there is. `XServer.snapshot()` in [x11/server.mjs](x11/server.mjs) does this.
 
 ## Packet

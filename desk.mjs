@@ -214,12 +214,25 @@ class Memory {
   x = 0;
   y = 0;
   step = new Map(); // how far the pen moved after each letter last time
+  copy() {
+    return Object.assign(new Memory(), this, { colors: [...this.colors], rect: [...this.rect], step: new Map(this.step) });
+  }
 }
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
+// Which way some pixels were best written, for when they are written again.
+const HOW = new WeakMap();
+
 export class DeskWriter {
-  #m = new Memory();
+  #m;
   #o;
+  constructor(memory = new Memory()) {
+    this.#m = memory;
+  }
+  /** One that goes on from here without disturbing this one. */
+  copy() {
+    return new DeskWriter(this.#m.copy());
+  }
   #color(c) {
     const { colors } = this.#m,
       i = colors.indexOf(c);
@@ -258,7 +271,26 @@ export class DeskWriter {
       if (!seen.has(v)) seen.set(v, seen.size);
       if (seen.size > 256) break;
     }
-    if (seen.size <= 256) {
+    let few = HOW.get(d) ?? seen.size <= 256;
+    const apart = d => {
+      const b = new Uint8Array(d.length * 4);
+      let k = 0;
+      for (const s of [24, 16, 8, 0]) for (let i = 0; i < d.length; i++) b[k++] = ((d[i] >>> s) & 255) - guess(d, i, w, s);
+      return b;
+    };
+    // Shades that run into each other can be few and still pack better the other way.
+    if (few && seen.size > 8 && d.length < 1 << 18 && !HOW.has(d)) {
+      // Some rows from the middle are enough to tell.
+      const rows = Math.max(1, Math.min(d.length / w, Math.ceil(16384 / w))),
+        part = d.subarray(((d.length / w - rows) >> 1) * w).subarray(0, rows * w),
+        list = Buffer.alloc(seen.size * 4 + part.length);
+      let k = 0;
+      for (const c of seen.keys()) k = list.writeUInt32BE(c, k);
+      for (const v of part) list[k++] = seen.get(v);
+      few = deflateRawSync(list, { level: 3 }).length <= deflateRawSync(apart(part), { level: 3 }).length;
+      HOW.set(d, few);
+    }
+    if (few) {
       o.b.push(seen.size <= 2 ? 1 : 2);
       o.u(seen.size);
       for (const c of seen.keys()) this.#color(c);
@@ -268,8 +300,7 @@ export class DeskWriter {
     }
     // Many colors: each channel on its own, as the difference from what its neighbors suggest.
     o.b.push(3);
-    for (const s of [24, 16, 8, 0])
-      for (let i = 0; i < d.length; i++) o.b.push((((d[i] >>> s) & 255) - guess(d, i, w, s)) & 255);
+    for (const v of apart(d)) o.b.push(v);
   }
   #brush(b) {
     const o = this.#o;
@@ -621,13 +652,20 @@ export class DeskStream {
    * pointer: [surface, x, y], a picture for the viewer's own mouse pointer and the point in it that clicks. null hides the pointer.
    */
   packets(ops, views, pointer = null) {
-    const all = pieces(ops);
-    return all.map((part, i) => {
+    return this.draft(ops, views, pointer).send();
+  }
+  /** The same without sending yet, to see how large it would be: { bytes, send() }. Only the latest state counts, so send one draft or none. */
+  draft(ops, views, pointer = null) {
+    const all = pieces(ops),
+      writer = this.#writer.copy();
+    let past = this.#past,
+      [shown, worn] = [this.#views, this.#pointer];
+    const packets = all.map((part, i) => {
       const o = new Out(),
         last = i === all.length - 1,
         v = last && JSON.stringify(views),
         p = last && JSON.stringify(pointer);
-      o.b.push((last && v !== this.#views ? 1 : 0) | (last && p !== this.#pointer ? 2 : 0));
+      o.b.push((last && v !== shown ? 1 : 0) | (last && p !== worn ? 2 : 0));
       if (o.b[0] & 1) {
         o.u(views.length);
         for (const [at, x, y, glass] of views) {
@@ -636,7 +674,7 @@ export class DeskStream {
           o.v(y);
           o.b.push(glass ? 1 : 0);
         }
-        this.#views = v;
+        shown = v;
       }
       if (o.b[0] & 2) {
         o.u(pointer ? pointer[0] + 1 : 0);
@@ -644,13 +682,23 @@ export class DeskStream {
           o.v(pointer[1]);
           o.v(pointer[2]);
         }
-        this.#pointer = p;
+        worn = p;
       }
-      const raw = Buffer.concat([Buffer.from(o.b), Buffer.from(this.#writer.write(part))]),
-        z = deflateRawSync(raw, { level: raw.length > 1 << 18 ? 6 : 9, ...(this.#past.length ? { dictionary: this.#past } : {}) });
-      this.#past = Buffer.concat([this.#past, raw]).subarray(-PAST);
+      const raw = Buffer.concat([Buffer.from(o.b), Buffer.from(writer.write(part))]),
+        z = deflateRawSync(raw, { level: raw.length > 1 << 18 ? 6 : 9, ...(past.length ? { dictionary: past } : {}) });
+      past = Buffer.concat([past, raw]).subarray(-PAST);
       return z.length < raw.length ? Buffer.concat([Buffer.of(1), z]) : Buffer.concat([Buffer.of(0), raw]);
     });
+    return {
+      bytes: packets.reduce((n, p) => n + p.length, 0),
+      send: () => {
+        this.#writer = writer;
+        this.#past = past;
+        this.#views = shown;
+        this.#pointer = worn;
+        return packets;
+      },
+    };
   }
 }
 /** Viewer side, for reference and tests. */

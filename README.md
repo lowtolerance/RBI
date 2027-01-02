@@ -45,6 +45,7 @@ Create an independent encoder and engine per ordered stream. Start each with mat
 | [canvas.mjs](canvas.mjs) and [layers.mjs](layers.mjs) | Drawing, planes, per-line and per-column scrolling, transforms and blending |
 | [paint.mjs](paint.mjs) and [shapes.mjs](shapes.mjs) | Persistent surfaces, differences, projected shapes and lighting |
 | [desk.mjs](desk.mjs) | [DESK1](DESK1.md): full-color desktop surfaces, tinted letters, patterns and mixing rules |
+| [thrift.mjs](thrift.mjs) | Sends each part of a desktop frame as drawing or as pixels, whichever is smaller |
 | [brush.mjs](brush.mjs) | What desktops paint with: gradients, scaled pictures, smooth shapes |
 | [x11/](x11/README.md) | An X server that draws through the above. Experimental |
 | [player.mjs](player.mjs) | Samples, FM voices, echo and reverb |

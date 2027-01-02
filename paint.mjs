@@ -181,7 +181,7 @@ export function repaint(surfaces, at, want, y0 = 0, y1 = surfaces[at].h) {
     if (p && o - (p[0] + p[1]) < 8) p[1] = o - p[0] + 1;
     else spans.push([o, 1]);
   }
-  const colors = new Uint16Array(spans.reduce((n, p) => n + p[1], 0));
+  const colors = new want.constructor(spans.reduce((n, p) => n + p[1], 0));
   let i = 0;
   for (const [o, n] of spans) {
     colors.set(want.subarray(o, o + n), i);
