@@ -1,5 +1,6 @@
 // Client half of the draft: one small 2D and sound engine that knows nothing about any console or game.
 // It keeps tiles, maps, palettes, sprites, images and voices, and runs whatever drawing list it was sent.
+import { Desk, DeskReader, over } from './desk.mjs';
 import { inflateRawSync } from 'node:zlib';
 import { canvas, mix2, clamp3 } from './canvas.mjs';
 import { blend, columns, fade, light, mix, objects, plane, sheet, shut, turn, winners } from './layers.mjs';
@@ -57,6 +58,10 @@ export class Engine {
     this.past = Buffer.alloc(0);
     this.decodeClip = decode?.clip ?? (() => new Int16Array(0));
     this.sound = s.sound ? new Synth(s.sound) : null;
+    if (s.desk) {
+      this.desk = new Desk();
+      this.deskReader = new DeskReader();
+    }
     this.player = s.player ? new Player(s.player) : null;
     this.stream = s.stream ? { ...s.stream, decode, queue: [], idle: true } : null;
   }
@@ -167,6 +172,7 @@ export class Engine {
       if (!this.raw) this.#fit(this.stream.decode(e.data));
     } else if (e.k === 'matrix') for (const [i, d] of e.data) this.matrices[i] = this.matrices[i].map((v, j) => v + d[j]);
     else if (e.k === 'paint') paint(this.surfaces, e);
+    else if (e.k === 'desk') this.desk.run(e.ops);
     else if (e.k === 'shapes') this.shapes(e.at).painter.draw(e.list);
     else if (e.k === 'hall') {
       if (!this.raw) this.player.setHall(e);
@@ -227,6 +233,7 @@ export class Engine {
       else if (name === 'blend') blend(this, ...a);
       else if (name === 'fade') fade(this, ...a);
       else if (name === 'sheet') sheet(this, target ? this.under : b, target ? this.underTags : this.tags, ...a);
+      else if (name === 'view') this.#view(...a);
       else if (name === 'light') lights.push(a);
       else if (name === 'tiles') this.#tiles(...a);
       else if (name === 'sprites') this.#sprites(...a);
@@ -264,6 +271,20 @@ export class Engine {
     }
     for (const [at, colors] of patches) for (let i = 0; i < colors.length; i++) b[at + i] = this.colors[colors[i]];
     if (!this.raw) for (const a of lights) light(this, ...a);
+  }
+
+  // A desk surface at x, y. With glass, its pixels are laid over what is there by their own opacity.
+  #view(at, x, y, glass) {
+    const s = this.desk.at(at),
+      { w, h } = this,
+      b = this.g.b;
+    for (let j = Math.max(0, -y); j < s.h && y + j < h; j++)
+      for (let i = Math.max(0, -x); i < s.w && x + i < w; i++) {
+        const c = s.b[j * s.w + i],
+          o = (y + j) * w + x + i;
+        if (!glass) b[o] = c & 0xffffff;
+        else if (c >>> 24) b[o] = over(c, 255, b[o]) & 0xffffff;
+      }
   }
 
   // A picture at x, y. Wraps sideways when asked. Each row can slide a little further than the last.
@@ -433,6 +454,9 @@ function readEdits(r, plain, fields, surfaces, E) {
     else if (k === 15) {
       const at = n();
       out.push({ k: 'shapes', at, list: E.shapes(at).coder.read(r) });
+    } else if (k === 20) {
+      if (!E.desk) throw Error('No desk');
+      out.push({ k: 'desk', ops: E.deskReader.read(r) });
     } else if (k === 17) {
       const e = { k: 'clip', at: n(), from: n(), size: n(), skip: n() },
         many = n();

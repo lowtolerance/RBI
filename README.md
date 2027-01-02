@@ -44,6 +44,8 @@ Create an independent encoder and engine per ordered stream. Start each with mat
 | [wire.mjs](wire.mjs) | Ordered opcode table, integer encoding and quantization scales |
 | [canvas.mjs](canvas.mjs) and [layers.mjs](layers.mjs) | Drawing, planes, per-line and per-column scrolling, transforms and blending |
 | [paint.mjs](paint.mjs) and [shapes.mjs](shapes.mjs) | Persistent surfaces, differences, projected shapes and lighting |
+| [desk.mjs](desk.mjs) | Full-color desktop surfaces, tinted letters, patterns and mixing rules |
+| [x11/](x11/README.md) | An X server that draws through the above. Experimental |
 | [player.mjs](player.mjs) | Samples, FM voices, echo and reverb |
 | [transport.mjs](transport.mjs) | Capability probe, setup, frame messages, state, receipts and teardown |
 

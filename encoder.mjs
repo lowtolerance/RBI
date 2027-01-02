@@ -193,6 +193,10 @@ export class Encoder {
         o.b.push(15);
         o.u(e.at);
         for (const v of e.bytes) o.b.push(v);
+      } else if (e.k === 'desk') {
+        // Already coded, because the desk coder has a memory of its own.
+        o.b.push(20);
+        for (const v of e.bytes) o.b.push(v);
       } else if (e.k === 'clip') {
         o.b.push(17);
         for (const v of [e.at, e.from, e.size, e.skip, e.data.length]) o.u(v);

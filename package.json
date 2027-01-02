@@ -13,6 +13,7 @@
     "./engine": "./engine.mjs",
     "./shapes": "./shapes.mjs",
     "./paint": "./paint.mjs",
+    "./desk": "./desk.mjs",
     "./wire": "./wire.mjs"
   },
   "scripts": { "test": "node --test", "demo": "node example.mjs" }
