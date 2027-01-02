@@ -3,9 +3,11 @@
 // Sends a log through SCENE3, checks that both ends agree after every packet, and says what it cost.
 // SCENE3_ROOT=TAF-Retro/experiments/gamecube-scene node check.mjs run.cap [packets.bin] [frames] [skip]
 import { openSync, writeSync } from 'node:fs'; import { resolve } from 'node:path'; import { pathToFileURL } from 'node:url';
-import { frames } from './log.mjs'; import { Reader } from './reader.mjs';
+import { frames } from './log.mjs';
 const root = pathToFileURL(resolve(process.env.SCENE3_ROOT ?? '../../TAF-Retro/experiments/gamecube-scene') + '/').href, { Encoder } = await import(root + 'encoder.mjs'), { Scene } = await import(root + 'scene.mjs');
 const [, , file, out, most = 1e9, skip = 60] = process.argv; if (out?.endsWith('.cap')) throw Error('That would write over a recording');
+// Direct3D 9's log says so in its first record.
+const nine = frames(file).next().value?.find(r => r.op === 'device')?.u[2] === 9, { Reader } = await import(nine ? '../../d3d9/scene/reader.mjs' : './reader.mjs');
 const R = new Reader(), E = new Encoder(), S = new Scene(), fd = out && openSync(out, 'w'), sizes = [], ms = [[], []], calls = [], parts = []; let n = 0, was = {}; E.measure = process.env.PARTS === '1';
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 for (const list of frames(file)) {

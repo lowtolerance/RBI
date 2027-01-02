@@ -4,7 +4,7 @@ An experiment, January 2027. Can a Direct3D 8 program be an RBI target, with no 
 
 A stand-in `d3d8.dll` writes down what a program sets and draws. It needs no graphics card. `scene/reader.mjs` turns that into [SCENE3](https://github.com/lowtolerance/TAF-Retro/blob/experimental/scene3-swarms/experiments/gamecube-scene/SCENE3.md) scenes, the encoder made for GameCube turns those into packets, and Relay's own renderer draws them. **Neither the format nor Relay was changed.** Fixed-function Direct3D only: no shaders yet.
 
-**Not yet compared with real Direct3D.** `shim/replay.cpp` exists for that and builds, but has not run on a real card. Until it has, "correct" below means checked against Direct3D's formulas and by eye.
+**Compared with Wine's Direct3D 9**, which takes the same sample and gets the same packets from us ([../d3d9](../d3d9/README.md)): `tiles` is 0.41% off on average and `room` 0.50%, without fog. Not yet compared with a real card. `shim/replay.cpp` exists for that and builds, but has not been run.
 
 ## Results
 

@@ -6,15 +6,15 @@ import { parse, corners, print, weld } from './vertices.mjs';
 import { Flock } from './flock.mjs';
 import { Walls } from './walls.mjs';
 import { shade } from './stages.mjs';
-const ONE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], Z = { ZENABLE: 7, FILL: 8, SHADE: 9, ZWRITE: 14, ATEST: 15, SRC: 19, DST: 20, CULL: 22, ZFUNC: 23, AREF: 24, AFUNC: 25, BLEND: 27, FOG: 28, SPECULAR: 29, FOGCOLOR: 34, FOGTABLE: 35, FOGSTART: 36, FOGEND: 37, FOGDENSITY: 38, ZBIAS: 47, RANGEFOG: 48, STENCIL: 52, FACTOR: 60, LIGHTING: 137, AMBIENT: 139, FOGVERTEX: 140, COLORVERTEX: 141, NORMALIZE: 143, DSRC: 145, SSRC: 146, ASRC: 147, ESRC: 148, VBLEND: 151, CLIPPLANES: 152, WRITE: 168, BLENDOP: 171 };
-const mul = (a, b) => { const o = new Array(16); for (let r = 0; r < 16; r += 4) for (let c = 0; c < 4; c++) o[r + c] = a[r] * b[c] + a[r + 1] * b[4 + c] + a[r + 2] * b[8 + c] + a[r + 3] * b[12 + c]; return o; };
-const turned = m => m.map((v, i) => (i % 4 === 2 ? -v || 0 : v)), trim = (v, n = 16) => { if (!v || !Number.isFinite(v)) return 0; const k = 2 ** (n - 1 - Math.floor(Math.log2(Math.abs(v)))); return Math.round(v * k) / k; };
+export const ONE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], Z = { ZENABLE: 7, FILL: 8, SHADE: 9, ZWRITE: 14, ATEST: 15, SRC: 19, DST: 20, CULL: 22, ZFUNC: 23, AREF: 24, AFUNC: 25, BLEND: 27, FOG: 28, SPECULAR: 29, FOGCOLOR: 34, FOGTABLE: 35, FOGSTART: 36, FOGEND: 37, FOGDENSITY: 38, ZBIAS: 47, RANGEFOG: 48, STENCIL: 52, FACTOR: 60, LIGHTING: 137, AMBIENT: 139, FOGVERTEX: 140, COLORVERTEX: 141, NORMALIZE: 143, DSRC: 145, SSRC: 146, ASRC: 147, ESRC: 148, VBLEND: 151, CLIPPLANES: 152, WRITE: 168, BLENDOP: 171 };
+export const mul = (a, b) => { const o = new Array(16); for (let r = 0; r < 16; r += 4) for (let c = 0; c < 4; c++) o[r + c] = a[r] * b[c] + a[r + 1] * b[4 + c] + a[r + 2] * b[8 + c] + a[r + 3] * b[12 + c]; return o; };
+export const turned = m => m.map((v, i) => (i % 4 === 2 ? -v || 0 : v)), trim = (v, n = 16) => { if (!v || !Number.isFinite(v)) return 0; const k = 2 ** (n - 1 - Math.floor(Math.log2(Math.abs(v)))); return Math.round(v * k) / k; };
 const byte = v => Math.max(0, Math.min(255, Math.round(v * 255))), float = new DataView(new ArrayBuffer(4)), real = u => { float.setUint32(0, u); return float.getFloat32(0); }, rgb = u => [u >>> 16 & 255, u >>> 8 & 255, u & 255];
 const unit = v => { const n = Math.hypot(...v) || 1; return v.map(x => x / n); };
 // The inverse, turned on its side, of the part of a matrix that turns: what directions go through.
 const upright = m => { const [a, b, c, , d, e, f, , g, h, i] = m, x = e * i - f * h, y = f * g - d * i, z = d * h - e * g, t = a * x + b * y + c * z || 1; return [x, y, z, c * h - b * i, a * i - c * g, b * g - a * h, b * f - c * e, c * d - a * f, a * e - b * d].map(v => v / t); };
 export class Reader {
-  constructor() { Object.assign(this, { rs: [], ts: Array.from({ length: 8 }, () => []), m: new Map(), lights: [], on: [], material: new Float32Array(17), view: [0, 0, 640, 480, 0, 1], tex: new Array(8).fill(0), pictures: new Map(), buffers: new Map(), streams: [], index: [0, 2, 0], shader: 0, pixels: 0, target: 0, size: [640, 480], notes: new Map(), meshes: new Map(), seen: new Map(), live: [new Map(), new Map()], styles: new Map(), eyes: new Map(), tick: 0, made: 0, changed: 0, loose: new Map(), walls: new Map() }); }
+  constructor() { Object.assign(this, { rs: [], ts: Array.from({ length: 16 }, () => []), m: new Map(), lights: [], on: [], material: new Float32Array(17), view: [0, 0, 640, 480, 0, 1], tex: new Array(16).fill(0), pictures: new Map(), buffers: new Map(), streams: [], index: [0, 2, 0], shader: 0, pixels: 0, target: 0, size: [640, 480], notes: new Map(), meshes: new Map(), seen: new Map(), live: [new Map(), new Map()], styles: new Map(), eyes: new Map(), tick: 0, made: 0, changed: 0, loose: new Map(), walls: new Map() }); }
   note(k) { this.notes.set(k, (this.notes.get(k) ?? 0) + 1); }
   matrix(k) { return this.m.get(k) ?? ONE; }
   frame(list) {
@@ -23,16 +23,17 @@ export class Reader {
       case 'device': this.size = [u[0], u[1]]; break;
       case 'state': this.rs[u[0]] = u[1]; break; case 'stage': this.ts[u[0]][u[1]] = u[2]; break; case 'matrix': this.m.set(u[0], [...f.subarray(1, 17)]); this.eyeNow = null; break;
       case 'light': this.lights[u[0]] = { kind: u[1], f: f.slice(1) }; break; case 'lighton': this.on[u[0]] = u[1]; break; case 'material': this.material = f; break; case 'viewport': this.view = [u[0], u[1], u[2], u[3], f[4], f[5]]; break;
-      case 'texture': this.tex[u[0]] = u[1]; break; case 'shader': this.shader = u[0]; break; case 'pixels': this.pixels = u[0]; break;
+      case 'texture': this.tex[u[0]] = u[1]; break; case 'shader': this.shader = u[0]; this.fvf = u[1] ?? u[0]; break; case 'pixels': this.pixels = u[0]; break;
       case 'picture': if (u.length === 6) this.pictures.set(u[0], { drawn: true }); else if (u[1]) break; else this.pictures.set(u[0], { id: u[0] + '#' + this.changed++, w: u[2], h: u[3], levels: u[4], px: b.subarray(24) }); break;
       case 'vertices': case 'indices': this.bytes(u, b); break;
-      case 'stream': this.streams[u[0]] = [u[1], u[2]]; break; case 'index': this.index = [...u]; break;
+      case 'stream': this.streams[u[0]] = [u[1], u[2], u[3] ?? 0]; break; case 'index': this.index = [...u]; break;
       case 'draw': case 'drawindexed': case 'drawup': case 'drawindexedup': this.draw(op, u, b); break;
-      case 'clear': this.clear(u, f); break; case 'target': this.target = u[0]; break; case 'copy': this.note('writes to the screen without drawing'); break;
+      case 'clear': this.clear(u, f); break; case 'target': this.target = u[0]; break; case 'copy': this.note('writes to the screen without drawing'); break; default: this.other(op, u, f, b);
     }
     if (this.meshes.size > 12000) { this.meshes.clear(); this.seen.clear(); } if (this.walls.size > 4000) this.walls.clear(); for (const [k, v] of this.loose) if (this.tick - v.used > 600) this.loose.delete(k); if (this.styles.size > 20000) this.styles.clear(); if (this.eyes.size > 4000) this.eyes.clear();
     return { tick: this.tick, back: this.back ?? 255, draws: this.draws, swarms: [] };
   }
+  other() {}
   // Buffers remember when each kilobyte last changed, so a drawing call can tell whether its own part did.
   bytes(u, b) { let q = this.buffers.get(u[0]); if (!q) this.buffers.set(u[0], q = { id: u[0], b: new Uint8Array(u[1] + 64), when: new Uint32Array((u[1] >> 10) + 1) }); const from = u[2], n = u[3], now = b.subarray(16, 16 + n); this.changed++; for (let p = from >> 10; p <= (from + n - 1) >> 10; p++) { const s = Math.max(from, p << 10), e = Math.min(from + n, (p + 1) << 10); if (Buffer.compare(q.b.subarray(s, e), now.subarray(s - from, e - from))) q.when[p] = this.changed; } q.b.set(now, from); }
   since(q, from, n) { let w = 0; for (let p = from >> 10; p <= (from + n - 1) >> 10 && p < q.when.length; p++) if (q.when[p] > w) w = q.when[p]; return w; }
@@ -54,19 +55,22 @@ export class Reader {
   draw(op, u, b) {
     const rs = this.rs, kind = u[0]; if (this.target) { this.note('drawing into a picture'); return; } if (this.shader & 1 || this.pixels) { this.note('shaders'); return; } if (kind < 4) { this.note('points and lines'); return; }
     const fvf = this.shader, where = fvf & 14, flat = where === 4; if (rs[Z.VBLEND] || where > 4) { this.note('vertex blending'); if (where > 4 && rs[Z.VBLEND] > 3 && rs[Z.VBLEND] !== 256) return; } if (rs[Z.STENCIL]) this.note('stencil'); if (rs[Z.CLIPPLANES]) this.note('clip planes'); if (rs[Z.FILL] !== 3) this.note('wireframe');
-    // Where the vertices and indices are.
-    let src, stride, base = 0, idx = null, wide = 2, least = 0, many, count, key; const up = op.endsWith('up');
-    if (op === 'draw') { const s = this.streams[0], q = this.buffers.get(s?.[0]); if (!q || !s[1]) return; count = u[2]; many = corners(kind, count); src = q.b; stride = s[1]; base = u[1]; }
-    else if (op === 'drawindexed') { const s = this.streams[0], q = this.buffers.get(s?.[0]), i = this.buffers.get(this.index[0]); if (!q || !i || !s[1]) return; count = u[4]; least = u[1]; many = u[2]; src = q.b; stride = s[1]; base = this.index[2]; wide = this.index[1]; idx = { b: i.b, at: u[3] * wide, n: corners(kind, count) }; }
-    else if (op === 'drawup') { count = u[1]; stride = u[2]; src = b.subarray(12); many = corners(kind, count); }
-    else { count = u[3]; least = u[1]; many = u[2]; wide = u[4]; stride = u[5]; src = b.subarray(28 + u[6] * 4); idx = { b: b.subarray(28), at: 0, n: corners(kind, count) }; }
-    if (!count || (base + least + many) * stride > src.length + stride) return;
+    const at = this.source(op, u, b); if (!at) return; const { up, src, stride, base, idx, wide, least, many, count, start } = at; let key;
     const look = this.look(fvf, flat); if (!look) return; if (look.art.some(t => t?.drawn)) { this.note('a picture the program drew'); return; }
     const want = look.needs, sig = [kind, count, many, fvf, stride, want, look.smooth].join();
-    if (!up) { const q = this.buffers.get(this.streams[0][0]), i = idx && this.buffers.get(this.index[0]); key = [sig, q.id, base, least, this.since(q, (base + least) * stride, many * stride), i ? i.id + ',' + u[3] + ',' + this.since(i, idx.at, idx.n * wide) : ''].join('/'); }
+    if (!up) { const q = this.buffers.get(this.streams[0][0]), i = idx && this.buffers.get(this.index[0]); key = [sig, q.id, base, least, this.since(q, start + (base + least) * stride, many * stride), i ? i.id + ',' + u[3] + ',' + this.since(i, idx.at, idx.n * wide) : ''].join('/'); }
     else if ((base + least + many) * stride > src.length) return; else key = [sig, 'up', print(src, (base + least) * stride, many * stride), idx ? print(idx.b, idx.at, idx.n * wide) : ''].join('/');
     const q = { src, stride, base, idx, wide, least, many, count, kind, fvf, want, smooth: look.smooth }, slot = [kind, look.style.id, this.tex[0], up ? 'up' : this.streams[0][0]].join(), set = this.place(look, flat); if (!set) return;
     for (const { model, hide } of this.models(key, sig, q, slot, set)) { const paths = look.style.paths.map(p => this.path(p, set.N, look.art[p.stage])), e = model.warped ? this.flat(model.warped) : set.eye; this.draws.push({ mesh: model, style: look.style.text, art: look.art, colors: set.colors, eye: e, mats: model.warped ? [ONE] : set.mats, lamps: set.lamps, paths, hide: hide ?? [] }); }
+  }
+  // Where the vertices and indices are.
+  source(op, u, b) {
+    let src, stride, base = 0, idx = null, wide = 2, least = 0, many, count, s0 = null; const kind = u[0], up = op.endsWith('up');
+    if (op === 'draw') { const s = (s0 = this.streams[0]), q = this.buffers.get(s?.[0]); if (!q || !s[1]) return null; count = u[2]; many = corners(kind, count); src = s[2] ? q.b.subarray(s[2]) : q.b; stride = s[1]; base = u[1]; }
+    else if (op === 'drawindexed') { const s = (s0 = this.streams[0]), q = this.buffers.get(s?.[0]), i = this.buffers.get(this.index[0]); if (!q || !i || !s[1]) return null; count = u[4]; least = u[1]; many = u[2]; src = s[2] ? q.b.subarray(s[2]) : q.b; stride = s[1]; base = this.index[2]; wide = this.index[1]; idx = { b: i.b, at: u[3] * wide, n: corners(kind, count) }; }
+    else if (op === 'drawup') { count = u[1]; stride = u[2]; src = b.subarray(12); many = corners(kind, count); }
+    else { count = u[3]; least = u[1]; many = u[2]; wide = u[4]; stride = u[5]; src = b.subarray(28 + u[6] * 4); idx = { b: b.subarray(28), at: 0, n: corners(kind, count) }; }
+    if (!count || (base + least + many) * stride > src.length + stride) return null; return { up, src, stride, base, idx, wide, least, many, count, start: s0 ? s0[2] : 0 };
   }
   // How far something can move at its nearest before it is a third of a pixel off.
   finest(a, set) { const M = set.mats[0], lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30]; a.forEach((v, i) => { const c = i % 3; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; }); const c = lo.map((v, i) => (v + hi[i]) / 2), k = Math.hypot(M[0], M[1], M[2]) || 1, r = Math.hypot(...lo.map((v, i) => (hi[i] - v) / 2)) * k, far = -(c[0] * M[2] + c[1] * M[6] + c[2] * M[10] + M[14]), P = set.eye.P; return 0.35 * (P[11] ? Math.max(far - r, far * 0.3, r * 0.25) : 1) / (Math.abs(P[0] * set.eye.view[0]) || 1) / k; }
@@ -109,28 +113,33 @@ export class Reader {
   look(fvf, flat) {
     const rs = this.rs, lit = rs[Z.LIGHTING] && !flat, lamps = []; if (lit) this.on.forEach((v, n) => { if (v && this.lights[n] && lamps.length < 8) lamps.push(n); });
     const proj = this.matrix(3), box = this.box(); if (box[2] <= box[0] || box[3] <= box[1]) return null; const M = this.material, L = lamps.map(n => this.lights[n].kind), has = t => !!this.tex[t] && this.pictures.has(this.tex[t]); has.levels = t => this.pictures.get(this.tex[t])?.levels ?? 1;
-    const sum = i => M[i] || M[i + 1] || M[i + 2] ? 1 : 0, k = [fvf, flat, lit, L, sum(12) | sum(4) << 1, rs[Z.FOG] ? [rs[Z.FOGTABLE], rs[Z.FOGVERTEX], rs[Z.FOGCOLOR], rs[Z.FOGSTART], rs[Z.FOGEND], rs[Z.FOGDENSITY], proj[10], proj[14], proj[11], this.view[4], this.view[5]] : 0, box, [7, 9, 14, 15, 19, 20, 22, 23, 24, 25, 27, 29, 139, 141, 145, 146, 147, 148, 168, 171].map(s => rs[s])].join() + this.ts.map((s, n) => (n && s[1] === 1 ? '' : [s[1], s[2], s[3], s[4], s[5], s[6], s[11], s[13], s[14], s[16], s[17], s[18], s[19], s[24], s[26], s[27], s[28], has(n), this.pictures.get(this.tex[n])?.levels > 1].join())).join('|');
+    const sum = i => M[i] || M[i + 1] || M[i + 2] ? 1 : 0, k = [fvf, flat, lit, L, sum(12) | sum(4) << 1, rs[Z.FOG] ? [rs[Z.FOGTABLE], rs[Z.FOGVERTEX], rs[Z.FOGCOLOR], rs[Z.FOGSTART], rs[Z.FOGEND], rs[Z.FOGDENSITY], proj[10], proj[14], proj[11], this.view[4], this.view[5]] : 0, box, [7, 9, 14, 15, 19, 20, 22, 23, 24, 25, 27, 29, 139, 141, 145, 146, 147, 148, 168, 171].map(s => rs[s])].join() + this.ts.slice(0, 8).map((s, n) => (n && s[1] === 1 ? '' : [s[1], s[2], s[3], s[4], s[5], s[6], s[11], s[13], s[14], s[16], s[17], s[18], s[19], s[24], s[26], s[27], s[28], has(n), this.pictures.get(this.tex[n])?.levels > 1].join())).join('|');
     let s = this.styles.get(k); if (!s) { s = this.style(fvf, flat, lit, lamps, box, has); s.id = this.styles.size; this.styles.set(k, s); } for (const n of s.notes) this.note(n);
     return { style: s, needs: s.needs, smooth: s.smooth, lamps, lit, art: s.stages.map(n => this.pictures.get(this.tex[n])) };
   }
   style(fvf, flat, lit, lamps, box, has) {
     const rs = this.rs, notes = [], s = shade({ rs, ts: this.ts, fvf, lit, has, Z, material: this.material, lamps: lamps.map(n => this.lights[n].kind), note: k => notes.push(k) });
-    const on = rs[Z.BLEND], codes = [0, 0, 1, 2, 3, 4, 5, 1, 0, 2, 3, 1], from = rs[Z.SRC], to = rs[Z.DST]; let blend = [1, 0, 0]; // the screen's own alpha counts as solid
+    return { ...s, text: this.finish(s, flat, box, notes, this.matrix(3)), notes, smooth: rs[Z.SHADE] !== 1 };
+  }
+  // The settings that count after a pixel has its color. `given` has fog or a cut that a shader worked out.
+  finish(s, flat, box, notes, P, given = {}) {
+    const rs = this.rs, on = rs[Z.BLEND], codes = [0, 0, 1, 2, 3, 4, 5, 1, 0, 2, 3, 1], from = rs[Z.SRC], to = rs[Z.DST]; let blend = [1, 0, 0]; // the screen's own alpha counts as solid
     if (on) { let a = codes[from], b = codes[to]; if (from === 3 || from === 4) { notes.push('a picture times itself'); a = 1; } if (to === 9 || to === 10) { notes.push('the screen times itself'); b = 1; } if (from === 12 || from === 13) { a = from === 12 ? 4 : 5; b = from === 12 ? 5 : 4; } blend = [a, b, 0]; const how = rs[Z.BLENDOP]; if (how === 3) { if (a !== 1 || b !== 1) notes.push('weighted subtraction'); blend = [1, 1, 1]; } else if (how !== 1) notes.push('unusual blending'); }
-    const P = this.matrix(3), [, , , , near, far] = this.view, span = far - near, kind = rs[Z.FOGTABLE] || rs[Z.FOGVERTEX]; let fog = null;
-    if (rs[Z.FOG] && kind && !flat) { const Q = P[10], k = -P[14], c = rgb(rs[Z.FOGCOLOR]), start = real(rs[Z.FOGSTART]), end = real(rs[Z.FOGEND]), d = real(rs[Z.FOGDENSITY]); if (!P[11]) notes.push('fog without perspective'); else { const a = k * span, b = Q * span + near, w = kind === 3 ? 1 / (end - start || 1e-6) : kind === 1 ? d * Math.LOG2E / 8 : d * Math.sqrt(Math.LOG2E / 8); fog = [kind === 3 ? 2 : kind === 1 ? 4 : 5, 0, trim(a * w, 22), trim(b, 24), kind === 3 ? trim(start * w, 20) : 0, ...c]; } if (rs[Z.RANGEFOG] && !rs[Z.FOGTABLE]) notes.push('fog by distance'); } else if (rs[Z.FOG] && flat) notes.push('fog worked out by the program');
+    const [, , , , near, far] = this.view, span = far - near, kind = given.fog ? 3 : rs[Z.FOGTABLE] || rs[Z.FOGVERTEX]; let fog = null;
+    if (rs[Z.FOG] && kind && !flat) { const Q = P[10], k = -P[14], c = rgb(rs[Z.FOGCOLOR]), [start, end] = given.fog ?? [real(rs[Z.FOGSTART]), real(rs[Z.FOGEND])], d = real(rs[Z.FOGDENSITY]); if (!P[11]) notes.push('fog without perspective'); else { const a = k * span, b = Q * span + near, w = kind === 3 ? 1 / (end - start || 1e-6) : kind === 1 ? d * Math.LOG2E / 8 : d * Math.sqrt(Math.LOG2E / 8); fog = [kind === 3 ? 2 : kind === 1 ? 4 : 5, 0, trim(a * w, 22), trim(b, 24), kind === 3 ? trim(start * w, 20) : 0, ...c]; } if (rs[Z.RANGEFOG] && !rs[Z.FOGTABLE]) notes.push('fog by distance'); } else if (rs[Z.FOG] && flat) notes.push('fog worked out by the program');
     if (rs[Z.ZFUNC] === 1 && rs[Z.ZENABLE]) notes.push('drawn never'); if (rs[Z.WRITE] !== 15 && rs[Z.WRITE] & 7 && (rs[Z.WRITE] & 7) !== 7) notes.push('single colors kept back');
-    const text = JSON.stringify({ steps: s.steps, art: s.art, paths: s.paths.map(p => p.kind), light: s.light, cut: rs[Z.ATEST] && rs[Z.AFUNC] !== 8 ? [rs[Z.AFUNC] - 1, rs[Z.AREF] & 255, 7, 0, 0] : null, blend, write: [rs[Z.WRITE] & 7 ? 1 : 0, 0], alpha: -1, depth: rs[Z.ZENABLE] ? [rs[Z.ZFUNC] - 1, rs[Z.ZWRITE] ? 1 : 0] : [7, 0], cull: [0, 0, 2, 1][rs[Z.CULL]] ?? 0, fog, box });
-    return { ...s, text, notes, smooth: rs[Z.SHADE] !== 1 };
+    return JSON.stringify({ steps: s.steps, art: s.art, paths: s.paths.map(p => p.kind), light: s.light, cut: given.cut ?? (rs[Z.ATEST] && rs[Z.AFUNC] !== 8 ? [rs[Z.AFUNC] - 1, rs[Z.AREF] & 255, 7, 0, 0] : null), blend, write: [rs[Z.WRITE] & 7 ? 1 : 0, 0], alpha: -1, depth: rs[Z.ZENABLE] ? [rs[Z.ZFUNC] - 1, rs[Z.ZWRITE] ? 1 : 0] : [7, 0], cull: [0, 0, 2, 1][rs[Z.CULL]] ?? 0, fog, box });
   }
   // For corners the program placed on the screen itself. With warp, how deep follows from how far.
   flat(warp) { const [kx, ky] = this.scale, [a, b] = warp ?? [1, 0]; return this.eye(warp ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, a - 1, 1, 0, 0, b, 0] : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 1], [kx, ky, kx / 2, ky / 2, 1, 1]); }
+  lens(P) { const [kx, ky] = this.scale, v = this.view, bias = this.bias(), p = P.map((x, i) => (i >= 8 && i < 12 ? -x || 0 : x)); for (let r = 0; r < 16; r += 4) p[r + 2] -= p[r + 3]; return this.eye(p, [v[2] / 2 * kx, -v[3] / 2 * ky, (v[0] + v[2] / 2 + 0.5) * kx, (v[1] + v[3] / 2 + 0.5) * ky, v[5] - v[4], v[5] - bias]); }
+  bias() { return this.rs[Z.ZBIAS] ? this.rs[Z.ZBIAS] * 2 ** -16 : 0; }
   place(look, flat) {
-    const s = look.style, [kx, ky] = this.scale, v = this.view; let eye, mats, N = null;
+    const s = look.style; let eye, mats, N = null;
     if (flat) { mats = [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 / 4096, 0, 0, 0, 0, 1]]; eye = this.flat(null); }
     else {
-      const P = this.matrix(3), bias = this.rs[Z.ZBIAS] ? this.rs[Z.ZBIAS] * 2 ** -16 : 0; N = mul(this.matrix(256), this.matrix(2)); mats = [turned(N)]; if (!N.every(Number.isFinite) || N[3] || N[7] || N[11]) { this.note('a matrix with perspective of its own'); return null; }
-      const p = P.map((x, i) => (i >= 8 && i < 12 ? -x || 0 : x)); for (let r = 0; r < 16; r += 4) p[r + 2] -= p[r + 3]; eye = this.eye(p, [v[2] / 2 * kx, -v[3] / 2 * ky, (v[0] + v[2] / 2 + 0.5) * kx, (v[1] + v[3] / 2 + 0.5) * ky, v[5] - v[4], v[5] - bias]);
+      N = mul(this.matrix(256), this.matrix(2)); mats = [turned(N)]; if (!N.every(Number.isFinite) || N[3] || N[7] || N[11]) { this.note('a matrix with perspective of its own'); return null; }
+      eye = this.lens(this.matrix(3));
     }
     const colors = s.colors({ rs: this.rs, M: this.material, lights: look.lamps.map(n => this.lights[n]), byte, rgb }); while (colors.length && !colors.at(-1)) colors.pop();
     return { eye, mats, N, colors, lamps: look.lit ? this.shine(look, s) : [], cull: this.rs[Z.CULL] };
@@ -157,3 +166,4 @@ export class Reader {
     return o.map((v, i) => trim(v * (i < 8 ? size[i >> 2] : 1), 18));
   }
 }
+export { real, byte, rgb, upright };

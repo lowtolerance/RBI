@@ -1,0 +1,12 @@
+LIBRARY d3d9
+EXPORTS
+  Direct3DCreate9=rbiDirect3DCreate9
+  Direct3DCreate9Ex=rbiDirect3DCreate9Ex
+  D3DPERF_BeginEvent=rbiBeginEvent
+  D3DPERF_EndEvent=rbiEndEvent
+  D3DPERF_SetMarker=rbiSetMarker
+  D3DPERF_SetRegion=rbiSetMarker
+  D3DPERF_QueryRepeatFrame=rbiEndEvent
+  D3DPERF_SetOptions=rbiSetOptions
+  D3DPERF_GetStatus=rbiEndEvent
+  DebugSetMute=rbiDebugSetMute

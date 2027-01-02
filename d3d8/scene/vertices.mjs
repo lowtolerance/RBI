@@ -6,6 +6,7 @@ export const corners = (kind, n) => (kind === 1 ? n : kind === 2 ? n * 2 : kind 
 // A quick print of some bytes, to know them again.
 export function print(b, from, n) { let a = 0x811c9dc5, c = 0x1b873593; const at = b.byteOffset + from; if (at & 3 || n & 3) { for (let i = from; i < from + n; i++) { a = Math.imul(a ^ b[i], 0x01000193); c = Math.imul(c + b[i], 0x85ebca6b) ^ (c >>> 13); } } else { const w = new Uint32Array(b.buffer, at, n >> 2); for (let i = 0; i < w.length; i++) { const v = w[i]; a = Math.imul(a ^ v, 0x01000193) ^ (a >>> 15); c = Math.imul(c + v, 0x85ebca6b) ^ (c >>> 13); } } return (a >>> 0) + '.' + (c >>> 0) + '.' + n; }
 const layouts = new Map();
+export const arrange = (key, l) => layouts.set(key, l); // for vertices that no format describes
 export function layout(fvf) {
   let o = layouts.get(fvf); if (o) return o; const where = fvf & 14, place = [0, 3, 4, 4, 5, 6, 7, 8][where >> 1]; let at = place * 4; o = { rhw: where === 4, normal: -1, color: -1, shine: -1, uv: [], wide: [] };
   if (fvf & 16) { o.normal = at; at += 12; } if (fvf & 32) at += 4; if (fvf & 64) { o.color = at; at += 4; } if (fvf & 128) { o.shine = at; at += 4; }

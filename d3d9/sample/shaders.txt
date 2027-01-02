@@ -1,0 +1,365 @@
+// Shaders for sample.cpp, one after another: == name profile. Profile asm is assembled, the rest compiled.
+// Vertex constants: 0 world view projection, 4 world, 8 sun (toward it, in the world), 9 eye, 10 time and friends, 11 ambient, 12 lamp, 16 bones (three rows each), 40 view projection
+== vPlain vs_2_0
+float4 K[4]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+struct O{float4 p:POSITION;float4 c:COLOR0;float2 t:TEXCOORD0;float2 s:TEXCOORD1;};
+O main(float4 p:POSITION,float4 c:COLOR0,float2 t:TEXCOORD0,float2 s:TEXCOORD1){O o;o.p=mul(p,MM);o.c=c;o.t=t;o.s=s;return o;}
+== vScroll vs_2_0
+float4 K[11]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define KK K[10]
+struct O{float4 p:POSITION;float4 c:COLOR0;float2 t:TEXCOORD0;float2 s:TEXCOORD1;};
+O main(float4 p:POSITION,float4 c:COLOR0,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.c=c;o.t=t*2+KK.x*float2(0.1,0.05);o.s=float2(t.x*0.8-t.y*0.6,t.x*0.6+t.y*0.8)*3-KK.x*0.07;return o;}
+== vLit vs_2_0
+float4 K[12]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define WW transpose(float4x4(K[4],K[5],K[6],K[7]))
+#define LL K[8]
+#define AA K[11]
+struct O{float4 p:POSITION;float4 c:COLOR0;float2 t:TEXCOORD0;};
+O main(float4 p:POSITION,float3 n:NORMAL,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.c=saturate(dot(mul(n,(float3x3)WW),LL.xyz))*float4(1,0.9,0.7,0)+AA;o.t=t;return o;}
+== vLitColor vs_2_0
+float4 K[12]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define WW transpose(float4x4(K[4],K[5],K[6],K[7]))
+#define LL K[8]
+#define AA K[11]
+struct O{float4 p:POSITION;float4 c:COLOR0;float2 t:TEXCOORD0;};
+O main(float4 p:POSITION,float3 n:NORMAL,float4 c:COLOR0,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.c=c*(saturate(dot(mul(n,(float3x3)WW),LL.xyz))+AA);o.t=t;return o;}
+== vPixel vs_2_0
+float4 K[8]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define WW transpose(float4x4(K[4],K[5],K[6],K[7]))
+struct O{float4 p:POSITION;float2 t:TEXCOORD0;float3 n:TEXCOORD1;float3 q:TEXCOORD2;};
+O main(float4 p:POSITION,float3 n:NORMAL,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.t=t;o.n=mul(n,(float3x3)WW);o.q=mul(p,WW).xyz;return o;}
+== vNormalized vs_2_0
+float4 K[8]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define WW transpose(float4x4(K[4],K[5],K[6],K[7]))
+struct O{float4 p:POSITION;float2 t:TEXCOORD0;float3 n:TEXCOORD1;float3 q:TEXCOORD2;};
+O main(float4 p:POSITION,float3 n:NORMAL,float2 t:TEXCOORD0){O o;o.p=mul(mul(p,WW),transpose(transpose(MM)));o.p=mul(p,MM);o.t=t;o.n=normalize(mul(n,(float3x3)WW));o.q=mul(p,WW).xyz;return o;}
+== vSkin asm
+vs_2_0
+dcl_position v0
+dcl_normal v1
+dcl_texcoord0 v2
+def c95, 0.5, 1, 0, 0
+mad r0.x, v0.y, c95.x, c95.x
+max r0.x, r0.x, c95.z
+min r0.x, r0.x, c95.y
+dp4 r1.x, v0, c16
+dp4 r1.y, v0, c17
+dp4 r1.z, v0, c18
+dp4 r2.x, v0, c19
+dp4 r2.y, v0, c20
+dp4 r2.z, v0, c21
+lrp r3.xyz, r0.x, r1, r2
+mov r3.w, c95.y
+m4x4 oPos, r3, c40
+dp3 r1.x, v1, c16
+dp3 r1.y, v1, c17
+dp3 r1.z, v1, c18
+dp3 r2.x, v1, c19
+dp3 r2.y, v1, c20
+dp3 r2.z, v1, c21
+lrp r3.xyz, r0.x, r1, r2
+nrm r1.xyz, r3
+dp3 r1.x, r1, c8
+max r1.x, r1.x, c95.z
+add oD0, r1.x, c11
+mov oT0, v2
+== vBones asm
+vs_1_1
+dcl_position v0
+dcl_normal v1
+dcl_color v2
+dcl_texcoord0 v3
+def c95, 3, 0.5, 1, 0
+mul r0.x, v2.z, c95.x
+add r0.x, r0.x, c95.y
+frc r0.y, r0.x
+sub r0.x, r0.x, r0.y
+slt r0.y, c95.z, r0.x
+mad r0.x, r0.y, -c95.z, c95.z
+mul r0.x, r0.x, c95.x
+mov a0.x, r0.x
+dp4 r1.x, v0, c[a0.x+16]
+dp4 r1.y, v0, c[a0.x+17]
+dp4 r1.z, v0, c[a0.x+18]
+mov r1.w, c95.z
+m4x4 oPos, r1, c40
+dp3 r2.x, v1, c[a0.x+16]
+dp3 r2.y, v1, c[a0.x+17]
+dp3 r2.z, v1, c[a0.x+18]
+dp3 r3.x, r2, c8
+max r3.x, r3.x, c95.w
+add oD0, r3.x, c11
+mov oT0, v3
+== vWave asm
+vs_2_0
+dcl_position v0
+dcl_color v1
+dcl_texcoord0 v2
+def c92, -0.00000155009923, -0.0000217013894, 0.00260416674, 0.00026041668
+def c93, -0.020833334, -0.125, 1, 0.5
+def c94, 0.15915494, 0.5, 6.28318548, -3.14159274
+def c95, 3, 4, 0.25, 1
+mul r0.x, v0.y, c95.x
+mad r0.x, c10.x, c95.y, r0.x
+mad r0.x, r0.x, c94.x, c94.y
+frc r0.x, r0.x
+mad r0.x, r0.x, c94.z, c94.w
+sincos r1.y, r0.x, c92, c93
+mad r0.x, r1.y, c95.z, c95.w
+mov r2, v0
+mul r2.xz, r0.x, v0
+m4x4 oPos, r2, c0
+mov oD0, v1
+mov oT0, v2
+== vFog vs_2_0
+float4 K[4]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+struct O{float4 p:POSITION;float4 c:COLOR0;float2 t:TEXCOORD0;float f:FOG;};
+O main(float4 p:POSITION,float4 c:COLOR0,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.c=c;o.t=t;o.f=saturate((5-o.p.w)/2.5);return o;}
+== vProject vs_2_0
+float4 K[11]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define WW transpose(float4x4(K[4],K[5],K[6],K[7]))
+#define KK K[10]
+struct O{float4 p:POSITION;float2 t:TEXCOORD0;float4 s:TEXCOORD1;};
+O main(float4 p:POSITION,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.t=t;float4 q=mul(p,WW);o.s=float4(q.x+0.5*(q.z+4)+0.3*KK.y,-q.y+0.5*(q.z+4),0,q.z+4);return o;}
+== vEnv vs_2_0
+float4 K[8]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define WW transpose(float4x4(K[4],K[5],K[6],K[7]))
+struct O{float4 p:POSITION;float2 t:TEXCOORD0;float2 s:TEXCOORD1;};
+O main(float4 p:POSITION,float3 n:NORMAL,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.t=t;float3 q=mul(n,(float3x3)WW);o.s=q.xy*float2(0.5,-0.5)+0.5;return o;}
+== vReflect vs_2_0
+float4 K[10]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define WW transpose(float4x4(K[4],K[5],K[6],K[7]))
+#define EE K[9]
+struct O{float4 p:POSITION;float2 t:TEXCOORD0;float2 s:TEXCOORD1;float4 c:COLOR0;};
+O main(float4 p:POSITION,float3 n:NORMAL,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.t=t;float3 q=normalize(mul(n,(float3x3)WW)),d=normalize(mul(p,WW).xyz-EE.xyz),r=reflect(d,q);o.s=r.xy*float2(0.5,-0.5)+0.5;o.c=pow(1-saturate(dot(-d,q)),2);return o;}
+== vBump vs_2_0
+float4 K[10]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define WW transpose(float4x4(K[4],K[5],K[6],K[7]))
+#define LL K[8]
+#define EE K[9]
+struct O{float4 p:POSITION;float2 t:TEXCOORD0;float3 l:TEXCOORD1;float3 h:TEXCOORD2;};
+O main(float4 p:POSITION,float3 n:NORMAL,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.t=t;float3 l=mul((float3x3)WW,LL.xyz),v=normalize(mul((float3x3)WW,EE.xyz-mul(p,WW).xyz)),a=lerp(float3(0,1,0),float3(1,0,0),saturate(abs(n.y)*100-90)),b=normalize(cross(a,n)),c=cross(n,b);float3 h=normalize(l+v);o.l=float3(dot(l,b),dot(l,c),dot(l,n));o.h=float3(dot(h,b),dot(h,c),dot(h,n));return o;}
+== vThree vs_3_0
+float4 K[11]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define KK K[10]
+struct O{float4 p:POSITION;float4 c:TEXCOORD3;float2 t:TEXCOORD0;};
+O main(float4 p:POSITION,float4 c:COLOR0,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.c=c;o.t=t*2;return o;}
+== vFlow asm
+vs_2_0
+dcl_position v0
+dcl_color v1
+dcl_texcoord0 v2
+def c95, 0.25, 0, 1, 0
+mov r0, v1
+mov r1, c95.y
+if b0
+mov r0, v1.zyxw
+endif
+rep i0
+add r1, r1, c95.x
+endrep
+mul oD0, r0, r1
+mov oT0, v2
+m4x4 oPos, v0, c0
+== vTable asm
+vs_3_0
+dcl_position v0
+dcl_color v1
+dcl_texcoord0 v2
+dcl_position o0
+dcl_color o1
+dcl_texcoord0 o2.xy
+def c95, 1, -1, 0, 0.5
+m4x4 o0, v0, c0
+mov r0, v1
+if_lt v0.x, c95.z
+mov r0, v1.yzxw
+else
+mul r0, r0, c95.w
+endif
+mov o1, r0
+mov o2.xy, v2
+== vHall vs_2_0
+float4 K[8]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define WW transpose(float4x4(K[4],K[5],K[6],K[7]))
+struct O{float4 p:POSITION;float4 c:COLOR0;float2 t:TEXCOORD0;float3 n:TEXCOORD1;float3 q:TEXCOORD2;};
+O main(float4 p:POSITION,float3 n:NORMAL,float4 c:COLOR0,float2 t:TEXCOORD0){O o;o.p=mul(p,MM);o.t=t;o.c=c;o.n=normalize(mul(n,(float3x3)WW));o.q=mul(p,WW).xyz;return o;}
+== vSpark vs_2_0
+float4 K[14]:register(c0);
+#define MM transpose(float4x4(K[0],K[1],K[2],K[3]))
+#define AA K[12]
+#define BB K[13]
+struct O{float4 p:POSITION;float4 c:COLOR0;float2 t:TEXCOORD0;};
+O main(float4 p:POSITION,float4 c:COLOR0,float2 t:TEXCOORD0,float2 s:TEXCOORD1){O o;p.xyz+=AA.xyz*s.x+BB.xyz*s.y;o.p=mul(p,MM);o.c=c;o.t=t;return o;}
+// Pixel constants: 0 AA color, 1 sun in the world, 2 eye, 3 lamp, 4 time, 5 how far into the view
+== pTex ps_2_0
+sampler a:register(s0); float4 main(float2 t:TEXCOORD0):COLOR{return tex2D(a,t);}
+== pColor ps_2_0
+sampler a:register(s0); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{return tex2D(a,t)*c;}
+== pTwice ps_2_0
+sampler a:register(s0); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{return tex2D(a,t)*c*2.5;}
+== pInvert ps_2_0
+sampler a:register(s0); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{return float4(1-tex2D(a,t).rgb*c.rgb,1);}
+== pBlend ps_2_0
+sampler a:register(s0); sampler b:register(s1); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{float4 x=tex2D(a,t),y=tex2D(b,t);return float4(lerp(x.rgb,y.rgb,y.a*0.8),1);}
+== pGray ps_2_0
+float4 K[1]:register(c0);
+#define KK K[0]
+sampler a:register(s0); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{float g=dot(tex2D(a,t).rgb,float3(0.3,0.59,0.11));return float4(g*float3(1.2,1,0.8),1);}
+== pSwizzle ps_2_0
+sampler a:register(s0); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{return tex2D(a,t).bgra*c.grba;}
+== pClip ps_2_0
+sampler a:register(s0); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{float4 x=tex2D(a,t);clip(x.a-0.5);return x;}
+== pDissolve ps_2_0
+float4 K[5]:register(c0);
+#define KK K[4]
+sampler a:register(s0); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{float4 x=tex2D(a,t);clip(x.g-0.35-0.2*KK.y);return float4(x.rgb,1);}
+== pContrast ps_2_0
+sampler a:register(s0); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{return float4(saturate(tex2D(a,t).rgb*3-0.9)*c.rgb,1);}
+== pDetail ps_2_0
+sampler a:register(s0); sampler b:register(s1); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0,float2 s:TEXCOORD1):COLOR{return float4(tex2D(a,t).rgb*tex2D(b,s).rgb*2,1);}
+== pSplat ps_2_0
+sampler a:register(s0); sampler b:register(s1); sampler d:register(s2); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0):COLOR{return float4(tex2D(a,t).rgb*c.r+tex2D(b,t).rgb*c.g+tex2D(d,t).rgb*c.b,1);}
+== pSun ps_2_0
+float4 K[2]:register(c0);
+#define LL K[1]
+sampler a:register(s0); float4 main(float2 t:TEXCOORD0,float3 n:TEXCOORD1):COLOR{return float4(tex2D(a,t).rgb*(saturate(dot(n,LL.xyz))+0.15),1);}
+== pSunNormalized ps_2_0
+float4 K[2]:register(c0);
+#define LL K[1]
+sampler a:register(s0); float4 main(float2 t:TEXCOORD0,float3 n:TEXCOORD1):COLOR{return float4(tex2D(a,t).rgb*(saturate(dot(normalize(n),LL.xyz))*float3(1,0.8,0.5)+float3(0.1,0.15,0.25)),1);}
+== pHalf ps_2_0
+float4 K[2]:register(c0);
+#define LL K[1]
+sampler a:register(s0); float4 main(float2 t:TEXCOORD0,float3 n:TEXCOORD1):COLOR{float h=dot(normalize(n),LL.xyz)*0.5+0.5;return float4(tex2D(a,t).rgb*h*h,1);}
+== pShine ps_2_0
+float4 K[2]:register(c0);
+#define LL K[1]
+sampler a:register(s0); float4 main(float2 t:TEXCOORD0,float3 n:TEXCOORD1):COLOR{float3 q=normalize(n),h=normalize(LL.xyz+float3(0,0,-1));return float4(tex2D(a,t).rgb*(saturate(dot(q,LL.xyz))*0.8+0.1)+pow(saturate(dot(q,h)),40),1);}
+== pShineEye ps_2_0
+float4 K[3]:register(c0);
+#define LL K[1]
+#define EE K[2]
+sampler a:register(s0); float4 main(float2 t:TEXCOORD0,float3 n:TEXCOORD1,float3 p:TEXCOORD2):COLOR{float3 q=normalize(n),h=normalize(LL.xyz+normalize(EE.xyz-p));return float4(tex2D(a,t).rgb*(saturate(dot(q,LL.xyz))*0.8+0.1)+0.8*pow(saturate(dot(q,h)),16),1);}
+== pLamp ps_2_0
+float4 K[4]:register(c0);
+#define LL K[3]
+sampler a:register(s0); float4 main(float2 t:TEXCOORD0,float3 n:TEXCOORD1,float3 p:TEXCOORD2):COLOR{float3 d=LL.xyz-p;float k=dot(d,d);return float4(tex2D(a,t).rgb*saturate(dot(normalize(n),d/sqrt(k)))*(3/(0.5+k))*float3(1,0.7,0.4)+tex2D(a,t).rgb*0.1,1);}
+== pRim ps_2_0
+float4 K[2]:register(c0);
+#define LL K[1]
+float4 main(float2 t:TEXCOORD0,float3 n:TEXCOORD1):COLOR{float3 q=normalize(n);float r=1-abs(q.z);return float4(r*r*float3(0.3,0.6,1)+saturate(dot(q,LL.xyz))*float3(0.3,0.2,0.1),1);}
+== pToon asm
+ps_2_0
+dcl t1.xyz
+def c5, -0.6, -0.1, 1, 0.6
+def c6, 0.3, 0.6, 0.2, 1
+nrm r0.xyz, t1
+dp3 r0.x, r0, c1
+add r0.y, r0.x, c5.y
+add r0.x, r0.x, c5.x
+cmp r0.y, r0.y, c5.w, c6.x
+cmp r0.x, r0.x, c5.z, r0.y
+mul r1.xyz, r0.x, c6.wyz
+mov r1.w, c5.z
+mov oC0, r1
+== pMist ps_2_0
+float4 K[3]:register(c0);
+#define EE K[2]
+#define KK K[0]
+sampler a:register(s0); float4 main(float2 t:TEXCOORD0,float3 n:TEXCOORD1,float3 p:TEXCOORD2):COLOR{float f=saturate((p.z+1)*0.5);return float4(lerp(tex2D(a,t).rgb,float3(0.5,0.56,0.63),f),1);}
+== pProject ps_2_0
+sampler a:register(s0); sampler b:register(s1); float4 main(float2 t:TEXCOORD0,float4 s:TEXCOORD1):COLOR{return float4(tex2D(a,t).rgb*0.3+tex2Dproj(b,s).rgb*0.7,1);}
+== pEnv ps_2_0
+sampler a:register(s0); sampler b:register(s1); float4 main(float2 t:TEXCOORD0,float2 s:TEXCOORD1):COLOR{return float4(tex2D(a,t).rgb*0.4+tex2D(b,s).rgb*0.6,1);}
+== pFresnel ps_2_0
+sampler a:register(s0); sampler b:register(s1); float4 main(float2 t:TEXCOORD0,float2 s:TEXCOORD1,float4 c:COLOR0):COLOR{return float4(lerp(tex2D(a,t).rgb,tex2D(b,s).rgb,c.r),1);}
+== pBump ps_2_0
+sampler b:register(s1); float4 main(float2 t:TEXCOORD0,float3 l:TEXCOORD1):COLOR{float3 n=tex2D(b,t).xyz*2-1;return float4(saturate(dot(n,l)).xxx*float3(0.9,0.8,0.7)+0.1,1);}
+== pBumpTex ps_2_0
+sampler a:register(s0); sampler b:register(s1); float4 main(float2 t:TEXCOORD0,float3 l:TEXCOORD1):COLOR{float3 n=tex2D(b,t).xyz*2-1;return float4(tex2D(a,t).rgb*(saturate(dot(n,l))+0.15),1);}
+== pBumpShine ps_2_0
+sampler a:register(s0); sampler b:register(s1); float4 main(float2 t:TEXCOORD0,float3 l:TEXCOORD1,float3 h:TEXCOORD2):COLOR{float3 n=tex2D(b,t).xyz*2-1;return float4(tex2D(a,t).rgb*saturate(dot(n,l))+pow(saturate(dot(n,h)),8)*0.6,1);}
+== pThreshold asm
+ps_2_0
+dcl v0
+dcl t0.xy
+dcl_2d s0
+def c5, 0.45, 0.5, 1, 0
+def c6, 1, 0.9, 0.6, 1
+texld r0, t0, s0
+add r0.x, c5.x, -r0.y
+mul r1, v0, c5.y
+cmp r0, r0.x, r1, c6
+mov r0.w, c5.z
+mov oC0, r0
+== pOnly ps_2_0
+float4 K[1]:register(c0);
+#define KK K[0]
+float4 main():COLOR{return KK;}
+== pThree ps_3_0
+sampler a:register(s0); float4 main(float4 c:TEXCOORD3,float2 t:TEXCOORD0):COLOR{return float4(tex2D(a,t).rgb*c.rgb+0.1,1);}
+== pTable asm
+ps_3_0
+dcl_color v0
+dcl_texcoord0 v1.xy
+dcl_2d s0
+texld r0, v1, s0
+mul oC0, r0, v0
+== p11Modulate asm
+ps_1_1
+tex t0
+tex t1
+mul_x2 r0, t0, v0
+mul r0, r0, t1
+== p11Mixed asm
+ps_1_1
+def c5, 0.2, 0.3, 0.5, 1
+tex t0
+tex t1
+lrp r1, v0.a, t0, t1
+mad r0, r1_bias, c5, 1-v0
+== p11Bump asm
+ps_1_1
+tex t1
+dp3_sat r0, t1_bx2, v0_bx2
+== p11Cnd asm
+ps_1_1
+tex t0
+mov r0.a, t0.b
+cnd r0, r0.a, t0, v0
+== p14 asm
+ps_1_4
+def c0, 0.5, 0.5, 0.5, 1
+texld r0, t0
+texld r1, t1
+mad_sat r0.rgb, r0_x2, v0, -c0_x2
+phase
+texld r2, t0
+add r0.rgb, r0, r1
++mov r0.a, c0.a
+== pFloor ps_2_0
+float4 K[6]:register(c0);
+#define KK K[0]
+#define LL K[1]
+#define ZZ K[5]
+sampler a:register(s0); sampler b:register(s1); float4 main(float4 c:COLOR0,float2 t:TEXCOORD0,float3 n:TEXCOORD1,float3 p:TEXCOORD2):COLOR{float3 x=lerp(tex2D(a,t).rgb,tex2D(b,t).rgb,c.r)*(saturate(dot(n,LL.xyz))+0.2);return float4(lerp(x,KK.rgb,saturate((dot(p,ZZ.xyz)+ZZ.w-6)/34)),1);}
+== pHall ps_2_0
+float4 K[6]:register(c0);
+#define KK K[0]
+#define LL K[1]
+#define ZZ K[5]
+sampler a:register(s0); float4 main(float2 t:TEXCOORD0,float3 n:TEXCOORD1,float3 p:TEXCOORD2):COLOR{float3 q=normalize(n);float3 x=tex2D(a,t).rgb*(saturate(dot(q,LL.xyz))*float3(1,0.95,0.8)+float3(0.2,0.2,0.28))+0.5*pow(saturate(dot(q,float3(0.27,0.89,-0.37))),30);return float4(lerp(x,KK.rgb,saturate((dot(p,ZZ.xyz)+ZZ.w-6)/34)),1);}
