@@ -17,7 +17,7 @@ enum {
   O_INDICES,       // buffer, its size, where, bytes, then those bytes. Always 32-bit offsets, whatever the indices are
   O_STREAM,        // number, buffer or 0, stride
   O_INDEX,         // buffer or 0, bytes an index, base vertex
-  O_SHADER,        // vertex format, or a shader's number, which is odd
+  O_SHADER,        // vertex format, or a shader's number, which is odd. In Direct3D 9 the format follows even so, since both can be set
   O_PIXELS,        // pixel shader or 0
   O_DRAW,          // kind, start, count
   O_DRAWINDEXED,   // kind, least, vertices, start, count
@@ -27,4 +27,16 @@ enum {
   O_TARGET,        // 0 for the screen, or the picture drawn into. 0xffffffff for anything else
   O_PRESENT,
   O_COPY,          // the program wrote over the screen without drawing. No contents
+  // From here on only Direct3D 9. Its O_DEVICE has a third word, 9, its O_STREAM a fourth, where the first vertex is, and its sampler settings are logged as the stage settings they were in Direct3D 8.
+  O_VERTEXCODE,    // vertex shader, then its code
+  O_PIXELCODE,     // pixel shader, then its code
+  O_LAYOUT,        // layout, then D3DVERTEXELEMENT9s without the last
+  O_USELAYOUT,     // layout, or 0 to go by O_SHADER's vertex format
+  O_VERTEXFLOATS,  // first register, then four floats each
+  O_PIXELFLOATS,
+  O_VERTEXINTS,    // first register, then four whole numbers each
+  O_PIXELINTS,
+  O_VERTEXBOOLS,   // first register, then a word each
+  O_PIXELBOOLS,
+  O_SCISSOR,       // left, top, right, bottom
 };

@@ -94,6 +94,7 @@ static void tile(int n) {
   cube();
 }
 static void tiles() {
+  const D3DVIEWPORT8 whole = {0, 0, 640, 480, 0, 1}; d->SetViewport(&whole); // or only the last tile would be cleared
   d->Clear(0, 0, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0x304050, 1, 0);
   for (int n = 0; n < 48; n++) { D3DVIEWPORT8 w = {DWORD(n % 8 * 80), DWORD(n / 8 * 80), 80, 80, 0, 1}; plain(); d->SetViewport(&w); rs(D3DRS_ZENABLE, 0); const float x = float(w.X), y = float(w.Y); const H v[] = {{x + 2, y + 2, 1, 1, 0xff203040, 0, 0}, {x + 78, y + 2, 1, 1, 0xff906030, 0, 0}, {x + 2, y + 78, 1, 1, 0xff308050, 0, 0}, {x + 78, y + 78, 1, 1, 0xffa0a0c0, 0, 0}}; d->SetVertexShader(FH); op(0, D3DTOP_SELECTARG2, D3DTA_TEXTURE, D3DTA_DIFFUSE); d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(H)); plain(); d->SetViewport(&w); tile(n); }
 }
