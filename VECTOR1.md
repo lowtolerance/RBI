@@ -77,9 +77,25 @@ It does not bound drawing time. A small packet can ask for a lot of overlapping 
 
 After a reset, send a new setup and then a packet from a new encoder that holds everything: each surface's size, its pixels as a `put`, and its words.
 
+## Among text: PLACE1
+
+A client that also lists `PLACE1` can show surfaces in the middle of a text screen, whole or in part. The setup says so, and then has neither `at` nor `back`:
+
+    {"setup":{"vector":1,"place":1},"images":[]}
+
+Nothing shows until the host says where, which it may do at any time after the client is ready:
+
+    ESC _ RBI1;P;session;place;place... ST
+
+Each place is whole numbers with commas between: surface, x, y, columns, rows, color behind it, and then x, y, columns and rows for each window. The first set is where the whole picture goes, which may reach beyond the screen. The windows are the parts of it to show, on the screen and inside the picture. So a menu over the middle leaves four windows, and a picture scrolled half away leaves one. No windows, or no places, shows nothing, and the pictures go on unseen.
+
+The message has no number and gets no answer. Send it with the text it belongs to. Up to 16 places and 64 windows. Placed pictures stay through scrolling, clearing and resizing of the text, except that a resize hides them until the next message. A full reset or a switch of screens ends them.
+
+[TAF](https://github.com/lowtolerance/TAF/blob/experimental/rbi-pictures/docs/pictures.md) sends this, and [Carrier](https://github.com/lowtolerance/Carrier/tree/experimental/canvas-in-page) uses it for canvases on web pages.
+
 ## Not there yet
 
 - No shadows or filters, and no letter shapes. Turned or stretched words are only placed.
 - The player here is JavaScript and takes 20 to 120 ms for a busy 640 x 400 picture. Relay's takes 4 to 9.
-- Only one surface can be shown in a terminal.
+- Without PLACE1, only one surface can be shown in a terminal.
 - Edges are within about 1/64 pixel of where the source put them.
