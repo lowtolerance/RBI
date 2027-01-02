@@ -66,7 +66,7 @@ GTK 3 draws a whole area again to change a small part of it, and Qt draws its ow
 | Scroll it, 8 notches | 27,263 | 248,745 | 23,865 |
 | Select text in it | 22,285 | 43,885 | 13,642 |
 
-"Differences" comes from another run of the same steps, and is in 16-bit color, while the rest is exact. That is most of why it is still smaller for sliders and selected text. A bar in the widget factory moves all the time, and is part of its numbers.
+"Differences" comes from another run of the same steps, and is in 16-bit color, while the rest keeps every color, so the two are not quite the same job. It is still about half the size for sliders, selected text, and a few small steps in the widget factory that are not listed. A bar in the widget factory moves all the time, and is part of its numbers.
 
 Looking both ways takes time: about 2 ms for an average GTK frame, and 100 to 300 ms for the few that draw a whole window anew.
 
