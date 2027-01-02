@@ -46,6 +46,8 @@ Create an independent encoder and engine per ordered stream. Start each with mat
 | [paint.mjs](paint.mjs) and [shapes.mjs](shapes.mjs) | Persistent surfaces, differences, projected shapes and lighting |
 | [player.mjs](player.mjs) | Samples, FM voices, echo and reverb |
 | [vector.mjs](vector.mjs), [vector-encoder.mjs](vector-encoder.mjs) and [vector-raster.mjs](vector-raster.mjs) | Experimental: shapes, paints and words instead of pixels ([VECTOR1](VECTOR1.md)) |
+| [d3d8](d3d8/README.md), [d3d9](d3d9/README.md), [webgl](webgl/README.md) | Experimental: programs and pages that draw in 3D, sent as SCENE3 scenes |
+| [scene3](scene3) | The SCENE3 encoder and decoder those use |
 | [transport.mjs](transport.mjs) | Capability probe, setup, frame messages, state, receipts and teardown |
 
 The Node engine is a reference for trusted producers and fixtures. Its packet parser assumes well-formed inputs and does not impose Relay’s resource limits. A network client should bound both memory and execution time. The caller supplies decoders for compressed audio streams and clips.

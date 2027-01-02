@@ -5,7 +5,7 @@
 const term = (k, s) => [k, s, s.length === 1 ? String(s[0]) : s.join('.')];
 export const num = c => ({ c, t: [] }), ZERO = num(0), ONE = num(1), MANY = 72;
 export const plain = p => !p.t.length;
-export const text = p => p.c + p.t.map(q => '|' + q[0] + '*' + q[2]).sort().join('');
+export const text = p => (p.t.length === 0 ? String(p.c) : (p.text ??= p.t.length === 1 ? p.c + '|' + p.t[0][0] + '*' + p.t[0][2] : p.c + p.t.map(q => '|' + q[0] + '*' + q[2]).sort().join('')));
 export function plus(a, b, k = 1) { if (!b.t.length) return b.c ? { c: a.c + b.c * k, t: a.t } : a; const t = a.t.slice(), n = t.length; for (const q of b.t) { let i = 0; while (i < n && t[i][2] !== q[2]) i++; if (i < n) t[i] = [t[i][0] + q[0] * k, q[1], q[2]]; else t.push(k === 1 ? q : [q[0] * k, q[1], q[2]]); } return { c: a.c + b.c * k, t: t.some(q => !q[0]) ? t.filter(q => q[0]) : t }; }
 export function times(a, k) { return !k ? ZERO : k === 1 ? a : { c: a.c * k, t: a.t.map(q => [q[0] * k, q[1], q[2]]) }; }
 const S = { max0: v => Math.max(0, v), min1: v => Math.min(1, v), sat: v => Math.max(0, Math.min(1, v)), rcp: v => 1 / v, rsq: v => 1 / Math.sqrt(Math.abs(v)), exp: v => 2 ** v, log: v => (v ? Math.log2(Math.abs(v)) : -127), frc: v => v - Math.floor(v), ge: v => (v >= 0 ? 1 : 0), sgn: Math.sign, sin: Math.sin, cos: Math.cos, near: Math.round };
@@ -23,7 +23,8 @@ export class Symbols {
   // Whether it is worked out for pixels from a picture, or can be known at the corners.
   family(f) { f.id = this.families.length; this.families.push(f); return f; }
   member(f, c) { return this.make(`px${f.id}.${c}`, { op: 'px', px: true, f, c, low: 0, high: f.high ?? 1 }); }
-  range(p) { let a = p.c, b = p.c; for (const [k, s] of p.t) { let l = 1, h = 1; for (let i = 0; i < s.length; i++) { const d = this.defs[s[i]]; let u = d.low, v = d.high; if (s[i + 1] === s[i]) { i++; const m = Math.max(Math.abs(u), Math.abs(v)); u = u > 0 || v < 0 ? Math.min(u * u, v * v) : 0; v = m * m; } const q = [l * u, l * v, h * u, h * v].map(x => (Number.isNaN(x) ? 0 : x)); l = Math.min(...q); h = Math.max(...q); } a += Math.min(k * l, k * h); b += Math.max(k * l, k * h); } return [Number.isNaN(a) ? -Infinity : a, Number.isNaN(b) ? Infinity : b]; }
+  range(p) { return p.t.length === 0 ? [p.c, p.c] : (p.range ??= this.span(p)); }
+  span(p) { let a = p.c, b = p.c; for (const [k, s] of p.t) { let l = 1, h = 1; for (let i = 0; i < s.length; i++) { const d = this.defs[s[i]]; let u = d.low, v = d.high; if (s[i + 1] === s[i]) { i++; const m = Math.max(Math.abs(u), Math.abs(v)); u = u > 0 || v < 0 ? Math.min(u * u, v * v) : 0; v = m * m; } const q = [l * u, l * v, h * u, h * v].map(x => (Number.isNaN(x) ? 0 : x)); l = Math.min(...q); h = Math.max(...q); } a += Math.min(k * l, k * h); b += Math.max(k * l, k * h); } return [Number.isNaN(a) ? -Infinity : a, Number.isNaN(b) ? Infinity : b]; }
   // At corners a product is a symbol of its own, so positions stay sums. With a picture in it, it is multiplied out, since each part may come from another picture.
   mul(a, b, out = false) {
     if (!a.t.length) return times(b, a.c); if (!b.t.length) return times(a, b.c);
@@ -72,22 +73,25 @@ export class Symbols {
   }
   // Works a formula out for many corners. `get` gives the numbers a symbol of kind `in` stands for.
   run(p, n, get) {
-    const o = new Float64Array(n).fill(p.c); for (const [k, s] of p.t) { const a = this.column(s[0], n, get); if (s.length === 1) for (let i = 0; i < n; i++) o[i] += k * a[i]; else { const rest = s.slice(1).map(j => this.column(j, n, get)); for (let i = 0; i < n; i++) { let v = k * a[i]; for (const r of rest) v *= r[i]; o[i] += v; } } } return o;
+    const o = (this.spare?.pop() ?? new Float64Array(n)).fill(p.c); this.lent?.push(o); for (const [k, s] of p.t) { const a = this.column(s[0], n, get); if (s.length === 1) for (let i = 0; i < n; i++) o[i] += k * a[i]; else { const rest = s.slice(1).map(j => this.column(j, n, get)); for (let i = 0; i < n; i++) { let v = k * a[i]; for (const r of rest) v *= r[i]; o[i] += v; } } } return o;
   }
   column(j, n, get) {
     const d = this.defs[j]; if (d.at) return d.at; let o; if (d.op === 'in') o = get(d); else if (d.op === 'px') o = new Float64Array(n).fill(0.5);
+    else if (d.run) o = d.run(p => this.run(p, n, get), n, d.args);
     else if (d.op === 'mul') { const a = this.run(d.a, n, get), b = this.run(d.b, n, get); for (let i = 0; i < n; i++) a[i] *= b[i]; o = a; }
     else if (d.op === 'table') { o = this.run(d.a, n, get); for (let i = 0; i < n; i++) o[i] = d.from[Math.max(0, Math.min(d.most, Math.round(o[i]) + d.first)) * 4 + d.c] ?? 0; }
-    else { o = this.run(d.a, n, get); if (d.op === 'pow') for (let i = 0; i < n; i++) o[i] = safe(Math.abs(o[i]) ** d.k); else { const f = S[d.op]; for (let i = 0; i < n; i++) o[i] = safe(f(o[i])); } }
+    else { o = this.run(d.a, n, get); if (d.op === 'pow') { const k = d.k; if (k === 0.5) for (let i = 0; i < n; i++) o[i] = Math.sqrt(Math.abs(o[i])); else for (let i = 0; i < n; i++) o[i] = safe(Math.abs(o[i]) ** k); } else if (d.op === 'sat') for (let i = 0; i < n; i++) { const v = o[i]; o[i] = v < 0 ? 0 : v > 1 ? 1 : v; } else if (d.op === 'max0') for (let i = 0; i < n; i++) { if (o[i] < 0) o[i] = 0; } else if (d.op === 'ge') for (let i = 0; i < n; i++) o[i] = o[i] >= 0 ? 1 : 0; else if (d.op === 'rcp') for (let i = 0; i < n; i++) o[i] = o[i] ? 1 / o[i] : 1e9; else if (d.op === 'rsq') for (let i = 0; i < n; i++) o[i] = o[i] ? 1 / Math.sqrt(Math.abs(o[i])) : 1e9; else { const f = S[d.op]; for (let i = 0; i < n; i++) o[i] = safe(f(o[i])); } }
     return (d.at = o);
   }
-  // Whether all of a formula depends on one sum of what corners bring, and on nothing else: then a strip of colors can stand for it. Gives that sum, with its first factor made 1.
+  // Whether all of a formula depends on one sum of what corners bring, and on nothing else: then a strip of colors can stand for it. Gives that sum, with its largest factor made 1, or its length where it is of a direction.
   single(p) {
     if (p.one !== undefined) return p.one; let o = null, bad = false; const meet = q => { if (!q) bad = true; else if (!o) o = q; else if (o.name !== q.name) bad = true; }, raw = [];
     for (const [k, s] of p.t) for (const i of s) { const d = this.defs[i]; if (d.op === 'in') { if (s.length > 1) bad = true; else raw.push([k, i]); } else if (d.op === 'mul') { meet(this.single(d.a)); meet(this.single(d.b)); } else if (d.a && !d.rough) meet(this.single(d.a)); else bad = true; }
-    if (raw.length && !bad) { raw.sort((a, b) => a[1] - b[1]); const top = raw.reduce((a, b) => (Math.abs(b[0]) > Math.abs(a[0]) * 1.0001 ? b : a))[0], D = raw.map(r => this.defs[r[1]]); if (D.some(d => d.usage !== D[0].usage || d.index !== D[0].index || (d.usage === 5 && d.c >> 1 !== D[0].c >> 1))) bad = true; else meet({ raw: raw.map(([k, i]) => [k / top, i]), usage: D[0].usage, index: D[0].index, pair: D[0].c >> 1, name: raw.map(([k, i]) => (k / top).toFixed(4) + '*' + i).join() }); }
+    if (raw.length && !bad) { raw.sort((a, b) => a[1] - b[1]); const top = raw.reduce((a, b) => (Math.abs(b[0]) > Math.abs(a[0]) * 1.0001 ? b : a))[0], D = raw.map(r => this.defs[r[1]]); if (D.some(d => d.usage !== D[0].usage || d.index !== D[0].index || (d.usage === 5 && d.c >> 1 !== D[0].c >> 1))) bad = true; else { const far = D[0].usage === 0 || D[0].usage === 5, most = far ? top : Math.hypot(...raw.map(r => r[0])) * Math.sign(top), lead = raw.reduce((a, b) => (Math.abs(b[0]) > Math.abs(a[0]) * 1.0001 ? b : a)); meet({ at: lead[0] / most, raw: raw.map(([k, i]) => [k / most, i]), usage: D[0].usage, index: D[0].index, pair: D[0].c >> 1, name: raw.map(([k, i]) => (k / most).toFixed(4) + '*' + i).join() }); } }
     return (p.one = bad ? null : o);
   }
+  // Such a formula in words, with t for the sum. Equal ones are equal wherever the sum points.
+  shape(p, one) { const top = (one.top ??= one.raw.reduce((a, b) => (Math.abs(b[0]) > Math.abs(a[0]) * 1.0001 ? b : a))[1]), r = v => +v.toPrecision(5); let o = '' + r(p.c); for (const [k, s] of p.t) { const turn = s.some(i => i === top) ? k / one.at : k; let q = '+' + r(turn), gone = false; for (const i of s) { const d = this.defs[i]; if (d.op === 'in') { if (i === top) q += 't'; else gone = true; } else q += (d.shape ??= d.op === 'mul' ? '(' + this.shape(d.a, one) + '*' + this.shape(d.b, one) + ')' : d.op + (d.k ?? '') + '(' + this.shape(d.a, one) + ')'); } if (!gone) o += q; } return o; }
   // The value of such a formula where that sum is t.
-  along(p, t, one) { let o = p.c; for (const [k, s] of p.t) { let v = k; for (const i of s) { const d = this.defs[i]; if (d.op === 'in') { if (i === one.raw.reduce((a, b) => (Math.abs(b[0]) > Math.abs(a[0]) * 1.0001 ? b : a))[1]) v *= t; else v = 0; } else if (d.op === 'mul') v *= this.along(d.a, t, one) * this.along(d.b, t, one); else v *= of(d, this.along(d.a, t, one)); } o += v; } return o; }
+  along(p, t, one) { let o = p.c; for (const [k, s] of p.t) { let v = k; for (const i of s) { const d = this.defs[i]; if (d.op === 'in') { if (i === one.raw.reduce((a, b) => (Math.abs(b[0]) > Math.abs(a[0]) * 1.0001 ? b : a))[1]) v *= t / one.at; else v = 0; } else if (d.op === 'mul') v *= this.along(d.a, t, one) * this.along(d.b, t, one); else v *= of(d, this.along(d.a, t, one)); } o += v; } return o; }
 }

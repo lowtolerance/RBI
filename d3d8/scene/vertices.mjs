@@ -14,9 +14,9 @@ export function layout(fvf) {
 }
 const power = v => Math.ceil(Math.log2(Math.max(v, 1e-9)));
 // As coarse as the numbers allow, and never finer than `least`.
-function fit(a, n, k, bits, least) { let most = 0; for (let i = 0; i < n * k; i++) { const v = Math.abs(a[i]); if (v > most) most = v; } let e = Math.max(power(most) - bits, least); for (let up = e + bits; up > e; up--) { const q = 2 ** up; let i = 0; for (; i < n * k && Number.isInteger(a[i] / q); i++); if (i === n * k) return up; } return e; }
+export function fit(a, n, k, bits, least) { let most = 0; for (let i = 0; i < n * k; i++) { const v = Math.abs(a[i]); if (v > most) most = v; } let e = Math.max(power(most) - bits, least); for (let up = e + bits; up > e; up--) { const q = 2 ** up; let i = 0; for (; i < n * k && Number.isInteger(a[i] / q); i++); if (i === n * k) return up; } return e; }
 // For what moves: no finer than can be seen, and between 7 and 14 bits for its size.
-function able(a, step) { let most = 0; for (const v of a) { const q = Math.abs(v); if (q > most) most = q; } const e = power(most); return Math.max(e - 14, Math.min(e - 7, step ? Math.floor(Math.log2(step(a))) : e - 13)); }
+export function able(a, step) { let most = 0; for (const v of a) { const q = Math.abs(v); if (q > most) most = q; } const e = power(most); return Math.max(e - 14, Math.min(e - 7, step ? Math.floor(Math.log2(step(a))) : e - 13)); }
 export function parse({ src, stride, base, idx, wide, least, many, count, kind, fvf, want, smooth, coarse, exp, uvexp, quads, step }) {
   const L = layout(fvf), d = new DataView(src.buffer, src.byteOffset, src.byteLength), order = [], notes = []; if (L.size > stride) return null;
   const at = i => { if (!idx) return i; const k = idx.at + i * wide; return wide === 2 ? idx.b[k] | idx.b[k + 1] << 8 : (idx.b[k] | idx.b[k + 1] << 8 | idx.b[k + 2] << 16 | idx.b[k + 3] << 24) >>> 0; };
