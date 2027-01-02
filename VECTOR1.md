@@ -1,0 +1,75 @@
+# VECTOR1 · experimental
+
+Pictures sent as shapes, paints and words. For sources that draw in two dimensions: a canvas, a chart library, a vector file, a windowing toolkit. It names none of them.
+
+The server keeps no picture. It compares this frame's calls with the last frame's and sends the difference. The client draws on surfaces that stay as they are until something draws over them, so a source that never clears works too.
+
+[vector.mjs](vector.mjs) is the client, [vector-encoder.mjs](vector-encoder.mjs) the server half and [vector-raster.mjs](vector-raster.mjs) the drawing. First used by [Carrier](https://github.com/lowtolerance/Carrier/tree/experimental/canvas-by-instruction/experiments/canvas-by-instruction), where the measurements are.
+
+```js
+import { Player, VectorEncoder } from './index.mjs';
+
+const writer = new VectorEncoder(), display = new Player();
+const ball = x => [
+  { kind: 'size', surface: 1, n: [320, 200] },
+  { kind: 'fill', surface: 1, m: [1, 0, 0, 1, 0, 0], shape: [['a', x, 90, 12, 12, 0, 0, Math.PI * 2, 0]], color: [255, 200, 0], style: {} },
+];
+for (let x = 20; x < 300; x += 2) display.frame(writer.frame(ball(x), { shown: [1] }));
+// display.surfaces.get(1) is {w, h, data, words}, data being RGBA.
+```
+
+## What keeps it small
+
+- **Shapes start at nought.** One that moved is the same shape in another place, even if the source wrote out new coordinates.
+- **Steady movement is free.** Each number of each call may count from where its last step would have taken it.
+- **Calls are paired across frames**, by what they use and where they are, so one that appears or goes does not disturb the rest.
+- **Things change in place.** A curve with new points, a gradient with new colors or a score with new digits keeps its number and sends what differs.
+- **Raw pixels** go the cheapest of five ways: new colors for the same pattern, movements and patches from [paint.mjs](paint.mjs), differences, a color table, or as they are.
+
+## Packet
+
+One byte, 1 for raw Deflate with the last 32 KB as the dictionary and 0 for plain. Then, with `u` an unsigned number of 7 bits a byte, low bits first, and `v` a signed one (0, -1, 1, -2 and so on):
+
+| Part | Contents |
+| --- | --- |
+| Forget | A count, then u pool and u number. Pools: strings, styles, pictures, paints, shapes, surfaces |
+| On view | u 0, or 1 and then a count and surface numbers |
+| Strings | A count, then each: number, length, UTF-8 |
+| Styles | A count, then each: number, blending, line end, line join, text side, text height, flags (1 even-odd, 2 smooth), width, miter, v dash start, and a counted dash list. Lengths in 1/1024 |
+| Pictures | A count, then each: number, way, and what that way needs |
+| Paints | A count, then each: number, kind (linear, radial, conic, pattern), and its numbers. Gradients start at nought as shapes do |
+| Shapes | A count, then each: number, and either 0, unit, commands and numbers, or 1 and differences from before |
+| Calls | How many, then runs of same, skipped and new. Then which columns changed, which count from the last step, and the numbers a column at a time. New calls follow, also by column |
+
+A number that is used again replaces what it stood for. Numbers start at 1.
+
+**Call:** 24 whole numbers: kind, surface, thing, paint, style, clip, four of the matrix in 1/16384, x and y in 1/64 pixel, the paint's place from there, red, green, blue, strength in 1/4096, and six of its own in 1/1024 or whole.
+
+| Kind | Draws |
+| --- | --- |
+| rect, clear | Width and height |
+| fill, stroke | A shape |
+| clip | Nothing. It narrows the clip it names, and later calls in the packet may name it by its place among clips |
+| image, copy | Part of a picture or surface: x, y, width, height, then the size to make it |
+| text | A string, by its font size. It stays a string: the client uses its own letters |
+| put | Part of a picture as it is, holes and all |
+| size | Makes a surface, or empties it |
+
+**Shape commands:** m, l, q, c, z as in SVG. a is an arc (center, two radii, turn, start, end, backward), r a rectangle, t an arc between two lines, M a matrix for the commands after it.
+
+## Words
+
+A surface has words beside its pixels: text, place, size, side and color. They go when something more than 60% solid covers their middle. A terminal can show them as real characters, which also keeps them readable, searchable and speakable.
+
+## Limits
+
+`LIMITS` in vector.mjs: 4 MiB a packet, 48 MiB unpacked, 60,000 calls, surfaces up to 4,096 a side, and 16 million pixels in all surfaces and pictures. The player checks every number it looks things up with. After a bad packet it refuses all others, and the stream has to start again with a new encoder.
+
+It does not bound drawing time. A small packet can ask for a lot of overlapping paint.
+
+## Not there yet
+
+- **Relay does not draw this.** There is no capability name on the wire, no framing beyond the packet and no native renderer. This one is JavaScript and takes 20 to 120 ms for a busy 640 x 400 picture.
+- No shadows or filters, and no letter shapes. Turned or stretched words are only placed.
+- Nobody can join halfway. That needs a packet with everything in it.
+- Edges are within about 1/64 pixel of where the source put them.

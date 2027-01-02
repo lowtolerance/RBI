@@ -13,7 +13,10 @@
     "./engine": "./engine.mjs",
     "./shapes": "./shapes.mjs",
     "./paint": "./paint.mjs",
-    "./wire": "./wire.mjs"
+    "./wire": "./wire.mjs",
+    "./vector": "./vector.mjs",
+    "./vector-encoder": "./vector-encoder.mjs",
+    "./vector-raster": "./vector-raster.mjs"
   },
   "scripts": { "test": "node --test", "demo": "node example.mjs" }
 }
